@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Modal from '../../../components/ui/Modal';
 import AddFarmerForm from '../../../components/features/farmer/AddFarmerForm';
 import { cn } from '../../../lib/utils';
+import { farmerAPI } from '../../../services/api';
 
 const FarmerListModals = ({
     isAddModalOpen,
@@ -10,9 +11,54 @@ const FarmerListModals = ({
     setIsVisitsModalOpen,
     isDemosModalOpen,
     setIsDemosModalOpen,
-    visitsHistory,
-    demosHistory
+    visitsHistory = [],
+    demosHistory = [],
+    onFarmerAdded
 }) => {
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    const handleAddFarmer = async (formData) => {
+        setIsSubmitting(true);
+        try {
+            const farmerData = {
+                profileImage: formData.profileImage || '',
+                farmerName: formData.farmerName,
+                farmerFatherName: formData.farmerFatherName || '',
+                mobileNumber: formData.mobileNumber,
+                whatsappNumber: formData.whatsappNumber || formData.mobileNumber,
+                email: formData.email || '',
+                crops: formData.crops || [],
+                sizeOfLand: formData.sizeOfLand || '',
+                reference: formData.reference || 'Self',
+                referenceId: formData.referenceId || '',
+                address: {
+                    pincode: formData.pincode || '',
+                    state: formData.state || '',
+                    district: formData.district || '',
+                    city: formData.city || '',
+                    tehsil: formData.tehsil || '',
+                    village: formData.village || '',
+                    fullAddress: formData.fullAddress || ''
+                }
+            };
+
+            await farmerAPI.create(farmerData);
+            console.log('✅ Farmer created successfully');
+            setIsAddModalOpen(false);
+            
+            if (onFarmerAdded) {
+                onFarmerAdded();
+            }
+            
+            alert('Farmer Registered Successfully!');
+        } catch (error) {
+            console.error('❌ Failed to create farmer:', error);
+            alert(error.response?.data?.message || 'Failed to register farmer. Please try again.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
     return (
         <>
             <Modal
@@ -23,15 +69,11 @@ const FarmerListModals = ({
             >
                 <AddFarmerForm
                     onCancel={() => setIsAddModalOpen(false)}
-                    onSubmit={(data) => {
-                        console.log('New Farmer:', data);
-                        setIsAddModalOpen(false);
-                        alert('Farmer Registered Successfully! (Mock)');
-                    }}
+                    onSubmit={handleAddFarmer}
+                    isSubmitting={isSubmitting}
                 />
             </Modal>
 
-            {/* Visits History Modal */}
             <Modal
                 isOpen={isVisitsModalOpen}
                 onClose={() => setIsVisitsModalOpen(false)}
@@ -50,28 +92,33 @@ const FarmerListModals = ({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                            {visitsHistory.map((item, idx) => (
+                            {visitsHistory.length > 0 ? visitsHistory.map((item, idx) => (
                                 <tr key={idx} className="hover:bg-muted/20 transition-colors">
-                                    <td className="px-4 py-3 font-medium text-foreground">{item.month}</td>
-                                    <td className="px-4 py-3">{item.total}</td>
-                                    <td className="px-4 py-3 text-emerald-600 font-medium">{item.completed}</td>
-                                    <td className="px-4 py-3 text-amber-600 font-medium">{item.pending}</td>
+                                    <td className="px-4 py-3 font-medium text-foreground">{item.month || 'N/A'}</td>
+                                    <td className="px-4 py-3">{item.total || 0}</td>
+                                    <td className="px-4 py-3 text-emerald-600 font-medium">{item.completed || 0}</td>
+                                    <td className="px-4 py-3 text-amber-600 font-medium">{item.pending || 0}</td>
                                     <td className="px-4 py-3">
                                         <span className={cn(
                                             "px-2 py-0.5 rounded-full text-xs font-bold",
-                                            item.growth.startsWith('+') ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                                            (item.growth || '').toString().startsWith('+') ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
                                         )}>
-                                            {item.growth}
+                                            {item.growth || '0%'}
                                         </span>
                                     </td>
                                 </tr>
-                            ))}
+                            )) : (
+                                <tr>
+                                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                                        No visit history available
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>
             </Modal>
 
-            {/* Demos History Modal */}
             <Modal
                 isOpen={isDemosModalOpen}
                 onClose={() => setIsDemosModalOpen(false)}
@@ -90,22 +137,28 @@ const FarmerListModals = ({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                            {demosHistory.map((item, idx) => (
+                            {demosHistory.length > 0 ? demosHistory.map((item, idx) => (
                                 <tr key={idx} className="hover:bg-muted/20 transition-colors">
-                                    <td className="px-4 py-3 font-medium text-foreground">{item.month}</td>
-                                    <td className="px-4 py-3">{item.total}</td>
-                                    <td className="px-4 py-3 text-emerald-600 font-medium">{item.completed}</td>
-                                    <td className="px-4 py-3 text-amber-600 font-medium">{item.pending}</td>
+                                    <td className="px-4 py-3 font-medium text-foreground">{item.month || 'N/A'}</td>
+                                    <td className="px-4 py-3">{item.total || 0}</td>
+                                    <td className="px-4 py-3 text-emerald-600 font-medium">{item.completed || 0}</td>
+                                    <td className="px-4 py-3 text-amber-600 font-medium">{item.pending || 0}</td>
                                     <td className="px-4 py-3">
                                         <span className={cn(
                                             "px-2 py-0.5 rounded-full text-xs font-bold",
-                                            item.growth.startsWith('+') ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
+                                            (item.growth || '').toString().startsWith('+') ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"
                                         )}>
-                                            {item.growth}
+                                            {item.growth || '0%'}
                                         </span>
                                     </td>
                                 </tr>
-                            ))}
+                            )) : (
+                                <tr>
+                                    <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                                        No demo history available
+                                    </td>
+                                </tr>
+                            )}
                         </tbody>
                     </table>
                 </div>

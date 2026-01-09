@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Square, Timer, Users, Clock, History } from 'lucide-react';
 
-// Components
 import Modal from '../../components/ui/Modal';
 import AddFarmerForm from '../../components/features/farmer/AddFarmerForm';
 import WorkSessionStatus from './components/WorkSessionStatus';
@@ -10,8 +9,8 @@ import WorkInteractionLog from './components/WorkInteractionLog';
 import WorkCompletionSummary from './components/WorkCompletionSummary';
 import LocationSelector from './components/LocationSelector';
 
-// Mock Data & Helpers
-import { MOCK_FARMERS, MOCK_LOCATION, formatDuration } from './mockData';
+import { MOCK_FARMERS, formatDuration } from './mockData';
+import { visitAPI, farmerAPI } from '../../services/api';
 
 const VisitManager = ({ isModal = false, onClose = () => { } }) => {
     const [isVisitActive, setIsVisitActive] = useState(false);
@@ -25,8 +24,36 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
     const [isAddFarmerModalOpen, setIsAddFarmerModalOpen] = useState(false);
     const [timer, setTimer] = useState(0);
     const [searchResult, setSearchResult] = useState(null);
+    const [currentVisitId, setCurrentVisitId] = useState(null);
+    const [farmers, setFarmers] = useState(MOCK_FARMERS);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const timerRef = useRef(null);
     const searchInputRef = useRef(null);
+
+    useEffect(() => {
+        fetchFarmers();
+    }, []);
+
+    const fetchFarmers = async () => {
+        try {
+            const response = await farmerAPI.getAll();
+            const farmersData = response?.data || response?.farmers || (Array.isArray(response) ? response : []);
+            if (farmersData.length > 0) {
+                const mapped = farmersData.map(f => ({
+                    id: f._id || f.id,
+                    name: f.farmerName || f.name,
+                    mobile: f.mobileNumber || f.mobile,
+                    village: f.address?.village || '',
+                    district: f.address?.district || '',
+                    crops: f.crops || []
+                }));
+                setFarmers(mapped);
+                console.log("✅ Farmers for visit loaded:", mapped.length);
+            }
+        } catch (error) {
+            console.error("❌ Failed to fetch farmers:", error);
+        }
+    };
 
     useEffect(() => {
         if (isVisitActive) {
@@ -38,21 +65,19 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
     }, [isVisitActive]);
 
     const handleStartVisit = useCallback(() => {
-        // Check if geolocation is supported
         if (!navigator.geolocation) {
             alert('⚠️ GPS Not Supported\n\nYour browser does not support location services. Please use a modern browser to start a visit.');
             return;
         }
 
-        // Request GPS permission and location
         navigator.geolocation.getCurrentPosition(
             (position) => {
-                // SUCCESS - Only start visit after getting location
                 setIsVisitActive(true);
                 setStartTime(new Date());
                 setEndTime(null);
                 setTimer(0);
                 setAddedFarmers([]);
+                setCurrentVisitId(null);
                 setCurrentLocation({
                     lat: position.coords.latitude.toFixed(6),
                     lng: position.coords.longitude.toFixed(6),
@@ -60,7 +85,6 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                 });
             },
             (error) => {
-                // FAILURE - Don't start visit
                 console.error('Location error:', error);
 
                 let errorMessage = '⚠️ GPS Permission Required\n\n';
@@ -84,9 +108,75 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
         );
     }, []);
 
-    const handleEndVisit = () => {
-        setIsVisitActive(false);
-        setEndTime(new Date());
+    const handleEndVisit = async () => {
+        if (addedFarmers.length === 0) {
+            alert('Please add at least one farmer before ending the visit.');
+            return;
+        }
+
+        setIsSubmitting(true);
+
+        try {
+            const now = new Date();
+            const endTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+
+            if (currentVisitId) {
+                await visitAPI.update(currentVisitId, { endTime: endTimeStr });
+                console.log("✅ Visit updated with endTime:", currentVisitId);
+            } else {
+                const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
+                
+                const visitPayload = {
+                    farmerIds: addedFarmers.map(f => f.id),
+                    date: new Date().toISOString().split('T')[0],
+                    startTime: startTimeStr,
+                    location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit'
+                };
+
+                const response = await visitAPI.create(visitPayload);
+                const visitId = response?.data?._id || response?._id || response?.visitId;
+                
+                if (visitId) {
+                    await visitAPI.update(visitId, { endTime: endTimeStr });
+                    console.log("✅ Visit created and ended:", visitId);
+                } else {
+                    console.log("✅ Visit created (no ID returned for update)");
+                }
+            }
+
+            setIsVisitActive(false);
+            setEndTime(now);
+        } catch (error) {
+            console.error("❌ Failed to save visit:", error);
+            alert('Failed to save visit. Please try again.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const createVisitOnFirstFarmer = async (farmer) => {
+        if (currentVisitId) return;
+
+        try {
+            const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
+            
+            const visitPayload = {
+                farmerIds: [farmer.id],
+                date: new Date().toISOString().split('T')[0],
+                startTime: startTimeStr,
+                location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit'
+            };
+
+            const response = await visitAPI.create(visitPayload);
+            const visitId = response?.data?._id || response?._id || response?.visitId;
+            
+            if (visitId) {
+                setCurrentVisitId(visitId);
+                console.log("✅ Visit created:", visitId);
+            }
+        } catch (error) {
+            console.error("❌ Failed to create visit:", error);
+        }
     };
 
     useEffect(() => {
@@ -99,18 +189,53 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
         setSearchTerm(value);
         setSearchResult(null);
         if (value.length === 10) {
-            const farmer = MOCK_FARMERS.find(f => f.mobile === value);
+            const farmer = farmers.find(f => f.mobile === value);
             setSearchResult(farmer ? { type: 'match', data: farmer } : { type: 'no-match' });
         }
     };
 
-    const handleAddFromSearch = (farmer) => {
+    const handleAddFromSearch = async (farmer) => {
         if (!addedFarmers.find(af => af.id === farmer.id)) {
-            setAddedFarmers([...addedFarmers, { ...farmer, time: new Date().toLocaleTimeString() }]);
+            const newFarmer = { ...farmer, time: new Date().toLocaleTimeString() };
+            setAddedFarmers(prev => [...prev, newFarmer]);
+            
+            if (addedFarmers.length === 0) {
+                await createVisitOnFirstFarmer(farmer);
+            }
         }
         setSearchTerm('');
         setSearchResult(null);
         searchInputRef.current?.focus();
+    };
+
+    const handleNewFarmerAdded = async (data) => {
+        try {
+            const response = await farmerAPI.create(data);
+            const newFarmer = response?.data || response;
+            const farmerForList = {
+                id: newFarmer._id || newFarmer.id || Date.now(),
+                name: newFarmer.farmerName || data.farmerName,
+                mobile: newFarmer.mobileNumber || data.mobileNumber,
+                village: newFarmer.address?.village || data.address?.village || '',
+                time: new Date().toLocaleTimeString()
+            };
+            
+            setAddedFarmers(prev => [...prev, farmerForList]);
+            
+            if (addedFarmers.length === 0) {
+                await createVisitOnFirstFarmer(farmerForList);
+            }
+            
+            setIsAddFarmerModalOpen(false);
+            setSearchTerm('');
+            console.log("✅ New farmer added to visit:", farmerForList.name);
+        } catch (error) {
+            console.error("❌ Failed to create farmer:", error);
+            const localFarmer = { ...data, id: Date.now(), time: new Date().toLocaleTimeString() };
+            setAddedFarmers(prev => [...prev, localFarmer]);
+            setIsAddFarmerModalOpen(false);
+            setSearchTerm('');
+        }
     };
 
     return (
@@ -125,8 +250,12 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                         <Play size={24} fill="currentColor" /> Start New Visit
                     </button>
                 ) : (
-                    <button onClick={handleEndVisit} className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95">
-                        <Square size={24} fill="currentColor" /> End Visit
+                    <button 
+                        onClick={handleEndVisit} 
+                        disabled={isSubmitting}
+                        className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95 disabled:opacity-50"
+                    >
+                        <Square size={24} fill="currentColor" /> {isSubmitting ? 'Saving...' : 'End Visit'}
                     </button>
                 )}
             </div>
@@ -140,7 +269,6 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                             initialLocation={manualLocation}
                         />
 
-                        {/* Visit Notes/Description */}
                         <div className="bg-card border border-border rounded-xl p-4 space-y-3">
                             <label className="text-xs font-bold text-muted-foreground uppercase">Visit Description / Notes</label>
                             <textarea
@@ -187,10 +315,7 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                     <AddFarmerForm
                         initialMobile={searchTerm || searchResult?.data?.mobile}
                         onCancel={() => setIsAddFarmerModalOpen(false)}
-                        onSubmit={(data) => {
-                            setAddedFarmers([...addedFarmers, { ...data, id: Date.now(), time: new Date().toLocaleTimeString() }]);
-                            setIsAddFarmerModalOpen(false); setSearchTerm('');
-                        }}
+                        onSubmit={handleNewFarmerAdded}
                     />
                 </div>
             </Modal>

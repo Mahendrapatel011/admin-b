@@ -2,19 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ShoppingCart, MapPin, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-
-// Helper: Calculate min delivery date (moved outside to avoid dependency issues)
-const getMinDeliveryDate = (baseDate, urgent) => {
-    const date = new Date(baseDate);
-    if (!urgent) date.setDate(date.getDate() + 8);
-    return date.toISOString().split('T')[0];
-};
-
-
-// UI Components
 import PageHeader from '../../components/ui/PageHeader';
-
-// Specialized Sub-components
 import FarmerSelector from '../../components/features/farmer/shared/FarmerSelector';
 import OrderScheduling from './components/OrderScheduling';
 import { ProductSelectionTable } from './components/ProductSelectionTable';
@@ -22,24 +10,19 @@ import { PaymentSelection } from '../../components/shared/PaymentSelection';
 import TRDetailModal from './components/TRDetailModal';
 import ProductBrowseModal from './components/ProductBrowseModal';
 import AutoLocationCapture from '../../components/shared/AutoLocationCapture';
-
-// Mock Data & Utils
 import { MOCK_FARMERS_FOR_ORDER, MOCK_PRODUCTS_FOR_ORDER } from './orderMockData';
-import API from '../../services/api';
+import API, { farmerAPI, productAPI, orderAPI } from '../../services/api';
 
-/**
- * CreateOrder - Guided workflow for creating new orders
- * Orchestrates sub-components for wizard-based order generation.
- * 
- * @component
- * @returns {JSX.Element} CreateOrder page component
- */
+const getMinDeliveryDate = (baseDate, urgent) => {
+    const date = new Date(baseDate);
+    if (!urgent) date.setDate(date.getDate() + 8);
+    return date.toISOString().split('T')[0];
+};
+
 const CreateOrder = () => {
     const navigate = useNavigate();
 
-    // Form States
     const [currentLocation, setCurrentLocation] = useState(null);
-
     const [searchMobile, setSearchMobile] = useState('');
     const [selectedFarmer, setSelectedFarmer] = useState(null);
     const [orderDate, setOrderDate] = useState(new Date().toISOString().split('T')[0]);
@@ -51,19 +34,73 @@ const CreateOrder = () => {
     const [selectedQR, setSelectedQR] = useState(null);
     const [trData, setTrData] = useState({ id: '', dateTime: new Date().toISOString().slice(0, 16), image: null });
 
-    // Modal States
     const [isProductModalOpen, setIsProductModalOpen] = useState(false);
     const [isTRModalOpen, setIsTRModalOpen] = useState(false);
     const [productSearch, setProductSearch] = useState('');
     const [searchResult, setSearchResult] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
-    // QR Data (Mocking localStorage interaction)
+    const [farmers, setFarmers] = useState(MOCK_FARMERS_FOR_ORDER);
+    const [products, setProducts] = useState(MOCK_PRODUCTS_FOR_ORDER);
+
+    useEffect(() => {
+        fetchData();
+    }, []);
+
+    const fetchData = async () => {
+        try {
+            const [farmersRes, productsRes] = await Promise.allSettled([
+                farmerAPI.getAll(),
+                productAPI.getAll()
+            ]);
+
+            if (farmersRes.status === 'fulfilled') {
+                const farmersData = farmersRes.value?.data || farmersRes.value || [];
+                if (Array.isArray(farmersData) && farmersData.length > 0) {
+                    const mappedFarmers = farmersData.map(f => ({
+                        id: f._id || f.id,
+                        name: f.farmerName || f.name,
+                        mobile: f.mobileNumber || f.mobile,
+                        village: f.address?.village || '',
+                        district: f.address?.district || '',
+                        state: f.address?.state || '',
+                        crops: f.crops || [],
+                        sizeOfLand: f.sizeOfLand || ''
+                    }));
+                    setFarmers(mappedFarmers);
+                    console.log("✅ Farmers for order loaded:", mappedFarmers.length);
+                }
+            }
+
+            if (productsRes.status === 'fulfilled') {
+                const productsData = productsRes.value?.data || productsRes.value || [];
+                if (Array.isArray(productsData) && productsData.length > 0) {
+                    const mappedProducts = productsData.map(p => ({
+                        id: p._id || p.productId || p.id,
+                        name: p.productName || p.name,
+                        category: p.productCategory || p.category,
+                        technical: p.technicalName || '',
+                        image: p.productImages?.[0] || '',
+                        skus: (p.skuPacking || []).map((sku, idx) => ({
+                            id: `${p._id}-sku-${idx}`,
+                            name: `${sku.sku} - ${sku.packingSize}${sku.unit}`,
+                            price: p.pricing?.displayPriceWithGst || p.pricing?.mrpWithGst || 0,
+                            gst: p.pricing?.taxPercent || 18
+                        }))
+                    }));
+                    setProducts(mappedProducts);
+                    console.log("✅ Products for order loaded:", mappedProducts.length);
+                }
+            }
+        } catch (error) {
+            console.error("❌ Failed to fetch data:", error);
+        }
+    };
+
     const activeQRs = useMemo(() => {
         const saved = JSON.parse(localStorage.getItem('samraddhi_qr_data') || '[]');
         return saved.filter(qr => qr.isActive);
     }, []);
-
-    // Auto-location handled by AutoLocationCapture component
 
     const handleOrderDateChange = (val) => {
         setOrderDate(val);
@@ -77,13 +114,12 @@ const CreateOrder = () => {
         if (!deliveryDate || deliveryDate < minDate) setDeliveryDate(minDate);
     };
 
-    // Handlers
     const handleFarmerSearch = (e) => {
         const val = e.target.value;
         setSearchMobile(val);
 
         if (val.length === 10) {
-            const farmer = MOCK_FARMERS_FOR_ORDER.find(f => f.mobile === val);
+            const farmer = farmers.find(f => f.mobile === val);
             if (farmer) setSearchResult({ type: 'match', data: farmer });
             else setSearchResult({ type: 'no-match' });
         } else {
@@ -113,7 +149,6 @@ const CreateOrder = () => {
         setOrderItems(prev => prev.filter(item => item.id !== id));
     };
 
-    // Financial Calculations
     const calculatedItems = useMemo(() => {
         return orderItems.map(item => {
             const priceNoGst = item.basePrice * item.quantity;
@@ -132,7 +167,6 @@ const CreateOrder = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        // VALIDATION: Check Geo-Location
         if (!currentLocation || !currentLocation.lat) {
             alert("Order cannot be created without GPS Location! Please enable GPS.");
             return;
@@ -141,27 +175,26 @@ const CreateOrder = () => {
         if (!selectedFarmer) return alert('Please select a farmer.');
         if (orderItems.length === 0) return alert('Please add at least one product.');
 
-        // Payload Construction based on API requirement
         const apiPayload = {
             farmerId: selectedFarmer.id || selectedFarmer._id,
-            selectedProductIds: orderItems.map(item => item.productId), // Sending only Product IDs as array
-            paymentMethod: paymentMode.toLowerCase(), // 'online' or 'cash'
+            selectedProductIds: orderItems.map(item => item.productId),
+            paymentMethod: paymentMode.toLowerCase(),
             utrId: trData.id || "",
-            location: currentLocation.address || "Unknown Location",
-            // Extra data that might be needed or ignored by backend
-            totalAmount: totals.grandTotal,
-            orderDate: orderDate
+            location: currentLocation.address || "Unknown Location"
         };
 
         try {
-            console.log('Creating Order...', apiPayload);
-            await API.createOrder(apiPayload);
+            setIsSubmitting(true);
+            console.log('📦 Creating Order...', apiPayload);
+            await orderAPI.create(apiPayload);
             const statusLabel = paymentMode === 'Cash' ? 'New Order' : 'Payment Confirmation';
-            alert(`Order Created Successfully as ${statusLabel}!`);
+            alert(`✅ Order Created Successfully as ${statusLabel}!`);
             navigate('/order/farmer');
         } catch (error) {
-            console.error('Order Creation Failed:', error);
+            console.error('❌ Order Creation Failed:', error);
             alert('Failed to create order. Please try again.');
+        } finally {
+            setIsSubmitting(false);
         }
     };
 
@@ -179,9 +212,7 @@ const CreateOrder = () => {
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Configuration Column */}
                 <div className="lg:col-span-1 space-y-6">
-                    {/* Auto-location Status */}
                     <AutoLocationCapture
                         label="Order Origin Tracking (Required)"
                         onCapture={setCurrentLocation}
@@ -215,7 +246,6 @@ const CreateOrder = () => {
                     />
                 </div>
 
-                {/* Fulfillment & Payment Column */}
                 <div className="lg:col-span-2 space-y-6">
                     <ProductSelectionTable
                         orderItems={orderItems}
@@ -239,7 +269,6 @@ const CreateOrder = () => {
                             remainingBalance={totals.remaining}
                         />
 
-                        {/* Grand Allocation Summary */}
                         <div className="bg-primary/5 border border-primary/20 rounded-2xl p-6 flex flex-col justify-between space-y-4">
                             <div className="space-y-3">
                                 <div className="flex justify-between items-center text-sm">
@@ -259,17 +288,26 @@ const CreateOrder = () => {
 
                             <button
                                 onClick={handleSubmit}
-                                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground py-4 rounded-xl font-bold uppercase tracking-widest shadow-xl shadow-primary/20 transition-all flex items-center justify-center gap-2 group"
+                                disabled={isSubmitting}
+                                className="w-full bg-primary hover:bg-primary/90 text-primary-foreground py-4 rounded-xl font-bold uppercase tracking-widest shadow-xl shadow-primary/20 transition-all flex items-center justify-center gap-2 group disabled:opacity-50"
                             >
-                                <ShoppingCart size={20} className="group-hover:scale-110 transition-transform" />
-                                Proceed to Creation
+                                {isSubmitting ? (
+                                    <>
+                                        <Loader2 size={20} className="animate-spin" />
+                                        Creating...
+                                    </>
+                                ) : (
+                                    <>
+                                        <ShoppingCart size={20} className="group-hover:scale-110 transition-transform" />
+                                        Proceed to Creation
+                                    </>
+                                )}
                             </button>
                         </div>
                     </div>
                 </div>
             </div>
 
-            {/* Modals */}
             <TRDetailModal
                 isOpen={isTRModalOpen}
                 onClose={() => setIsTRModalOpen(false)}
@@ -283,7 +321,7 @@ const CreateOrder = () => {
                 onClose={() => setIsProductModalOpen(false)}
                 searchTerm={productSearch}
                 onSearchChange={setProductSearch}
-                products={MOCK_PRODUCTS_FOR_ORDER}
+                products={products}
                 onAddProduct={addProductToOrder}
             />
         </div>

@@ -1,385 +1,299 @@
 import axios from 'axios';
 
-// Create axios instance with base URL
-// Replace 'http://localhost:5000' with your actual backend URL when available
-const API = axios.create({
-    baseURL: '',
-    timeout: 15000, // 15 seconds timeout for slow networks
+const BASE_URL = 'https://samridhi-backend-main.onrender.com';
+
+const axiosInstance = axios.create({
+    baseURL: BASE_URL,
+    timeout: 30000,
     headers: {
         'Content-Type': 'application/json',
     },
-    validateStatus: (status) => status >= 200 && status < 300 // Only resolve for 2xx
 });
 
-// Add a request interceptor to add auth token if available
-API.interceptors.request.use((config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-        config.headers.Authorization = `Bearer ${token}`;
+axiosInstance.interceptors.request.use(
+    (config) => {
+        const token = localStorage.getItem('token');
+        if (token) {
+            config.headers.Authorization = `Bearer ${token}`;
+        }
+        console.log(`📡 API Request: ${config.method?.toUpperCase()} ${config.url}`);
+        return config;
+    },
+    (error) => Promise.reject(error)
+);
+
+axiosInstance.interceptors.response.use(
+    (response) => {
+        console.log(`✅ API Response: ${response.config.url}`);
+        return response;
+    },
+    (error) => {
+        console.error('❌ API Error:', error.response?.data || error.message);
+        return Promise.reject(error);
     }
-    return config;
-});
+);
 
-// Product APIs
 export const productAPI = {
-    // Create new product
-    // Endpoint: POST {{IP}}/api/product/createProduct
-    createProduct: async (productData) => {
-        try {
-            // Check if input is FormData (for file uploads)
-            const isFormData = productData instanceof FormData;
-
-            const response = await API.post('/api/product/createProduct', productData, {
-                headers: {
-                    // Start of Selection
-                    'Content-Type': isFormData ? 'multipart/form-data' : 'application/json',
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error('Error creating product:', error);
-            throw error;
-        }
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/product/getAll');
+        return response.data;
     },
-
-    // Get all products (Confirmed)
-    // Endpoint: GET {{IP}}/api/product/getAll
-    getAllProducts: async () => {
-        try {
-            const response = await API.get('/api/product/getAll');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching products:', error);
-            throw error;
-        }
+    getById: async (id) => {
+        const response = await axiosInstance.get(`/api/product/getOne/${id}`);
+        return response.data;
     },
-
-    // Get single product
-    // Endpoint: GET {{IP}}/api/product/getOne/:id
-    getProductById: async (id) => {
-        try {
-            const response = await API.get(`/api/product/getOne/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching product:', error);
-            throw error;
-        }
+    create: async (productData) => {
+        const isFormData = productData instanceof FormData;
+        const response = await axiosInstance.post('/api/product/createProduct', productData, {
+            headers: { 'Content-Type': isFormData ? 'multipart/form-data' : 'application/json' },
+        });
+        return response.data;
     },
-
-    // Update product
-    // Endpoint: PUT {{IP}}/api/product/update/:id
-    updateProduct: async (id, productData) => {
-        try {
-            const isFormData = productData instanceof FormData;
-            const response = await API.put(`/api/product/update/${id}`, productData, {
-                headers: {
-                    'Content-Type': isFormData ? 'multipart/form-data' : 'application/json',
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error('Error updating product:', error);
-            throw error;
-        }
+    update: async (id, productData) => {
+        const isFormData = productData instanceof FormData;
+        const response = await axiosInstance.put(`/api/product/update/${id}`, productData, {
+            headers: { 'Content-Type': isFormData ? 'multipart/form-data' : 'application/json' },
+        });
+        return response.data;
     },
-
-    // Delete product
-    // Endpoint: DELETE {{IP}}/api/product/delete/:id
-    deleteProduct: async (id) => {
-        try {
-            const response = await API.delete(`/api/product/delete/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error deleting product:', error);
-            throw error;
-        }
-    }
+    delete: async (id) => {
+        const response = await axiosInstance.delete(`/api/product/delete/${id}`);
+        return response.data;
+    },
 };
 
-// Farmer APIs
+export const categoryAPI = {
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/categories/getCategories');
+        return response.data;
+    },
+    create: async (data) => {
+        const response = await axiosInstance.post('/api/categories/create', data);
+        return response.data;
+    },
+    delete: async (id) => {
+        const response = await axiosInstance.delete(`/api/categories/delete/${id}`);
+        return response.data;
+    },
+};
+
+export const subCategoryAPI = {
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/subCategories/getAll');
+        return response.data;
+    },
+    create: async (data) => {
+        const isFormData = data instanceof FormData;
+        const response = await axiosInstance.post('/api/subCategories/create', data, {
+            headers: { 'Content-Type': isFormData ? 'multipart/form-data' : 'application/json' },
+        });
+        return response.data;
+    },
+    delete: async (id) => {
+        const response = await axiosInstance.delete(`/api/subCategories/delete/${id}`);
+        return response.data;
+    },
+};
+
 export const farmerAPI = {
-    // Create new farmer
-    // Endpoint: POST {{IP}}/api/farmer/create
-    createFarmer: async (farmerData) => {
-        try {
-            const response = await API.post('/api/farmer/create', farmerData);
-            return response.data;
-        } catch (error) {
-            console.error('Error creating farmer:', error);
-            throw error;
-        }
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/farmer/getAll');
+        return response.data;
     },
-
-    // Get all farmers
-    // Endpoint: GET {{IP}}/api/farmer/getAll
-    getAllFarmers: async () => {
-        try {
-            const response = await API.get('/api/farmer/getAll');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching farmers:', error);
-            throw error;
-        }
+    getById: async (id) => {
+        const response = await axiosInstance.get(`/api/farmer/getOne/${id}`);
+        return response.data;
     },
-
-    // Get single farmer
-    // Endpoint: GET {{IP}}/api/farmer/getOne/:id
-    getFarmerById: async (id) => {
-        try {
-            const response = await API.get(`/api/farmer/getOne/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching farmer:', error);
-            throw error;
-        }
+    create: async (farmerData) => {
+        const response = await axiosInstance.post('/api/farmer/create', farmerData);
+        return response.data;
     },
-
-    // Get my farmers (for Sales Officer)
-    // Endpoint: GET {{IP}}/api/farmer/getMyFarmer
+    delete: async (id) => {
+        const response = await axiosInstance.delete(`/api/farmer/delete/${id}`);
+        return response.data;
+    },
     getMyFarmers: async () => {
-        try {
-            const response = await API.get('/api/farmer/getMyFarmer');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching my farmers:', error);
-            throw error;
-        }
+        const response = await axiosInstance.get('/api/farmer/getMyFarmer');
+        return response.data;
     },
-
-    // Create Order
-    // Endpoint: POST {{IP}}/api/order
-    createOrder: async (orderData) => {
-        try {
-            const response = await API.post('/api/order', orderData);
-            return response.data;
-        } catch (error) {
-            console.error('Error creating order:', error);
-            throw error;
-        }
-    },
-
-    // Get Order by Order ID (Based on Screenshot)
-    // Endpoint: GET {{IP}}/api/order/ORD-1767698328267-8604
-    getOrderByOrderId: async (orderId) => {
-        try {
-            const response = await API.get(`/api/order/${orderId}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching order by ID:', error);
-            throw error;
-        }
-    },
-
-    // Get Orders by Farmer ID (Based on Screenshot)
-    // Endpoint: GET {{IP}}/api/order/farmer/695ce479046c3b9f28e2f245
-    getOrdersByFarmerId: async (farmerId) => {
-        try {
-            const response = await API.get(`/api/order/farmer/${farmerId}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching orders by farmer ID:', error);
-            throw error;
-        }
-    },
-
-    // Get all orders (Confirmed)
-    // Endpoint: GET {{IP}}/api/order/allOrders
-    getAllOrders: async () => {
-        try {
-            const response = await API.get('/api/order/allOrders');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching orders:', error);
-            throw error;
-        }
-    },
-
-    // Delete farmer (Assumed)
-    deleteFarmer: async (id) => {
-        try {
-            const response = await API.delete(`/api/farmer/delete/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error deleting farmer:', error);
-            throw error;
-        }
-    }
 };
 
-// Employee/Sales Officer APIs
-export const employeeAPI = {
-    // Register Sales Officer
-    // Endpoint: POST {{IP}}/api/salesOfficer/register
-    registerSalesOfficer: async (officerData) => {
-        try {
-            // Check if input is FormData (required for image upload)
-            const isFormData = officerData instanceof FormData;
-            const response = await API.post('/api/salesOfficer/register', officerData, {
-                headers: {
-                    'Content-Type': isFormData ? 'multipart/form-data' : 'application/json',
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error('Error registering sales officer:', error);
-            throw error;
-        }
+export const orderAPI = {
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/order/allOrders');
+        return response.data;
     },
+    getById: async (orderId) => {
+        const response = await axiosInstance.get(`/api/order/${orderId}`);
+        return response.data;
+    },
+    getByFarmerId: async (farmerId) => {
+        const response = await axiosInstance.get(`/api/order/farmer/${farmerId}`);
+        return response.data;
+    },
+    create: async (orderData) => {
+        const response = await axiosInstance.post('/api/order', orderData);
+        return response.data;
+    },
+    updateStatus: async (orderId, status) => {
+        const response = await axiosInstance.patch(`/api/order/status/${orderId}`, { status });
+        return response.data;
+    },
+};
 
-    // Get Sales Officer Profile
-    // Endpoint: GET {{IP}}/api/salesOfficer/me
+export const salesOfficerAPI = {
+    getAll: async () => {
+        const response = await axiosInstance.get('/api/salesOfficer/getAll');
+        return response.data;
+    },
+    register: async (data) => {
+        const isFormData = data instanceof FormData;
+        const response = await axiosInstance.post('/api/salesOfficer/register', data, {
+            headers: { 'Content-Type': isFormData ? 'multipart/form-data' : 'application/json' },
+        });
+        return response.data;
+    },
+    login: async (credentials) => {
+        const response = await axiosInstance.post('/api/salesOfficer/login', credentials);
+        return response.data;
+    },
     getProfile: async () => {
-        try {
-            const response = await API.get('/api/salesOfficer/me');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching sales officer profile:', error);
-            throw error;
-        }
+        const response = await axiosInstance.get('/api/salesOfficer/me');
+        return response.data;
     },
-
-    // Update Sales Officer Profile
-    // Endpoint: PUT {{IP}}/api/salesOfficer/update
-    updateProfile: async (officerData) => {
-        try {
-            const isFormData = officerData instanceof FormData;
-            const response = await API.put('/api/salesOfficer/update', officerData, {
-                headers: {
-                    'Content-Type': isFormData ? 'multipart/form-data' : 'application/json',
-                }
-            });
-            return response.data;
-        } catch (error) {
-            console.error('Error updating sales officer profile:', error);
-            throw error;
-        }
+    updateProfile: async (data) => {
+        const response = await axiosInstance.put('/api/salesOfficer/update', data);
+        return response.data;
     },
-
-    // Forgot Password
-    // Endpoint: POST {{IP}}/api/salesOfficer/forgot-password
-    forgotPassword: async (email) => {
-        try {
-            const response = await API.post('/api/salesOfficer/forgot-password', { email });
-            return response.data;
-        } catch (error) {
-            console.error('Error in forgot password:', error);
-            throw error;
-        }
-    }
+    forgotPassword: async (mailId) => {
+        const response = await axiosInstance.post('/api/salesOfficer/forgot-password', { mailId });
+        return response.data;
+    },
+    resetPassword: async (data) => {
+        const response = await axiosInstance.post('/api/salesOfficer/forgot-password', data);
+        return response.data;
+    },
 };
 
-// Visit APIs
+export const employeeAPI = salesOfficerAPI;
+
 export const visitAPI = {
-    // Create Visit
-    // Endpoint: POST {{IP}}/api/visit
-    createVisit: async (visitData) => {
-        try {
-            const response = await API.post('/api/visit', visitData);
-            return response.data;
-        } catch (error) {
-            console.error('Error creating visit:', error);
-            throw error;
-        }
-    },
-
-    // Get Farmer Visit Counts
-    // Endpoint: GET {{IP}}/api/visit/farmers/visit-count
     getFarmerVisitCount: async () => {
-        try {
-            const response = await API.get('/api/visit/farmers/visit-count');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching farmer visit counts:', error);
-            throw error;
-        }
+        const response = await axiosInstance.get('/api/visit/farmers/visit-count');
+        return response.data;
     },
-
-    // Update Visit (End Visit)
-    // Endpoint: PUT {{IP}}/api/visit/:id
-    updateVisit: async (id, data) => {
-        try {
-            const response = await API.put(`/api/visit/${id}`, data);
-            return response.data;
-        } catch (error) {
-            console.error('Error updating visit:', error);
-            throw error;
-        }
+    create: async (visitData) => {
+        const response = await axiosInstance.post('/api/visit', visitData);
+        return response.data;
     },
-
-    // Get Visits by Sales Officer or Farmer
-    // Endpoint: GET {{IP}}/api/visit/salesOfficerORFarmer/:id
-    getVisitsByEntity: async (id) => {
-        try {
-            const response = await API.get(`/api/visit/salesOfficerORFarmer/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching entity visits:', error);
-            throw error;
-        }
-    }
+    update: async (id, data) => {
+        const response = await axiosInstance.put(`/api/visit/${id}`, data);
+        return response.data;
+    },
+    getByEntityId: async (id) => {
+        const response = await axiosInstance.get(`/api/visit/salesOfficerORFarmer/${id}`);
+        return response.data;
+    },
 };
 
-// Demo APIs
 export const demoAPI = {
-    // Create Demo
-    // Endpoint: POST {{IP}}/api/demo
-    createDemo: async (demoData) => {
-        try {
-            const response = await API.post('/api/demo', demoData);
-            return response.data;
-        } catch (error) {
-            console.error('Error creating demo:', error);
-            throw error;
-        }
+    getFarmerCount: async () => {
+        const response = await axiosInstance.get('/api/demo/count/farmers');
+        return response.data;
     },
-
-    // Update Demo (End Demo)
-    // Endpoint: PUT {{IP}}/api/demo/:id
-    updateDemo: async (id, demoData) => {
-        try {
-            const response = await API.put(`/api/demo/${id}`, demoData);
-            return response.data;
-        } catch (error) {
-            console.error('Error updating demo:', error);
-            throw error;
-        }
+    create: async (demoData) => {
+        const response = await axiosInstance.post('/api/demo', demoData);
+        return response.data;
     },
-
-    // Get Demo Stats (Count Farmers)
-    // Endpoint: GET {{IP}}/api/demo/count/farmers
-    getDemoStats: async () => {
-        try {
-            const response = await API.get('/api/demo/count/farmers');
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching demo stats:', error);
-            throw error;
-        }
+    update: async (id, data) => {
+        const response = await axiosInstance.put(`/api/demo/${id}`, data);
+        return response.data;
     },
-
-    // Get Demos by Sales Officer or Farmer
-    // Endpoint: GET {{IP}}/api/demo/salesOfficerORFarmer/:id
-    getDemosByEntity: async (id) => {
-        try {
-            const response = await API.get(`/api/demo/salesOfficerOrFarmer/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching entity demos:', error);
-            throw error;
-        }
+    getByEntityId: async (id) => {
+        const response = await axiosInstance.get(`/api/demo/salesOfficerOrFarmer/${id}`);
+        return response.data;
     },
+    getByFarmerId: async (id) => {
+        const response = await axiosInstance.get(`/api/demo/farmer/${id}`);
+        return response.data;
+    },
+};
 
-    // Get Demos by Farmer ID
-    // Endpoint: GET {{IP}}/api/demo/farmer/:id
-    getDemosByFarmerId: async (id) => {
-        try {
-            const response = await API.get(`/api/demo/farmer/${id}`);
-            return response.data;
-        } catch (error) {
-            console.error('Error fetching farmer demos:', error);
-            throw error;
-        }
-    }
+export const cartAPI = {
+    addToCart: async (cartData) => {
+        const response = await axiosInstance.post('/api/cart', cartData);
+        return response.data;
+    },
+    getByFarmerId: async (farmerId) => {
+        const response = await axiosInstance.get(`/api/cart/${farmerId}`);
+        return response.data;
+    },
+    updateQuantity: async (data) => {
+        const response = await axiosInstance.put('/api/cart/update-quantity', data);
+        return response.data;
+    },
+    removeItem: async (data) => {
+        const response = await axiosInstance.delete('/api/cart/remove-item', { data });
+        return response.data;
+    },
+    clearCart: async (farmerId) => {
+        const response = await axiosInstance.delete(`/api/cart/clear/${farmerId}`);
+        return response.data;
+    },
+};
+
+const API = {
+    getAllProducts: productAPI.getAll,
+    getProductById: productAPI.getById,
+    createProduct: productAPI.create,
+    updateProduct: productAPI.update,
+    deleteProduct: productAPI.delete,
+
+    getAllCategories: categoryAPI.getAll,
+    createCategory: categoryAPI.create,
+    deleteCategory: categoryAPI.delete,
+
+    getAllSubCategories: subCategoryAPI.getAll,
+    createSubCategory: subCategoryAPI.create,
+    deleteSubCategory: subCategoryAPI.delete,
+
+    getAllFarmers: farmerAPI.getAll,
+    getFarmerById: farmerAPI.getById,
+    createFarmer: farmerAPI.create,
+    deleteFarmer: farmerAPI.delete,
+    getMyFarmers: farmerAPI.getMyFarmers,
+
+    getAllOrders: orderAPI.getAll,
+    getOrderById: orderAPI.getById,
+    getOrdersByFarmerId: orderAPI.getByFarmerId,
+    createOrder: orderAPI.create,
+    updateOrderStatus: orderAPI.updateStatus,
+
+    getAllSalesOfficers: salesOfficerAPI.getAll,
+    registerSalesOfficer: salesOfficerAPI.register,
+    loginSalesOfficer: salesOfficerAPI.login,
+    getSalesOfficerProfile: salesOfficerAPI.getProfile,
+    updateSalesOfficerProfile: salesOfficerAPI.updateProfile,
+    forgotPassword: salesOfficerAPI.forgotPassword,
+    resetPassword: salesOfficerAPI.resetPassword,
+
+    getFarmerVisitCount: visitAPI.getFarmerVisitCount,
+    createVisit: visitAPI.create,
+    updateVisit: visitAPI.update,
+    getVisitsByEntityId: visitAPI.getByEntityId,
+
+    getDemoFarmerCount: demoAPI.getFarmerCount,
+    createDemo: demoAPI.create,
+    updateDemo: demoAPI.update,
+    getDemosByEntityId: demoAPI.getByEntityId,
+    getDemosByFarmerId: demoAPI.getByFarmerId,
+
+    addToCart: cartAPI.addToCart,
+    getCartByFarmerId: cartAPI.getByFarmerId,
+    updateCartQuantity: cartAPI.updateQuantity,
+    removeCartItem: cartAPI.removeItem,
+    clearCart: cartAPI.clearCart,
 };
 
 export default API;
+export { axiosInstance, BASE_URL };

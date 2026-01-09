@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { productAPI } from '../../../services/api';
 
-// Sub-components
 import ProductBasicInfo from './components/ProductBasicInfo';
 import ProductCategorization from './components/ProductCategorization';
 import ProductMedia from './components/ProductMedia';
@@ -9,15 +8,9 @@ import ProductTargets from './components/ProductTargets';
 import ProductSkuPricing from './components/ProductSkuPricing';
 import ProductSocialLinks from './components/ProductSocialLinks';
 
-// Mock Data
 import { PRODUCT_MASTER_DATA } from '../../../pages/product/mockData';
 
-/**
- * ProductForm - Refactored complex form for creating and editing products.
- * Now orchestrated through modular sub-components.
- */
 const ProductForm = ({ product, onSuccess }) => {
-    // Initial State
     const [formData, setFormData] = useState(() => (product ? {
         productId: product.sku,
         category: product.category,
@@ -54,7 +47,6 @@ const ProductForm = ({ product, onSuccess }) => {
     const [images, setImages] = useState([]);
     const [pdfLabel, setPdfLabel] = useState(null);
 
-    // Form Event Handlers
     const handleChange = (field, value) => {
         setFormData(prev => ({ ...prev, [field]: value }));
         if (errors[field]) setErrors(prev => ({ ...prev, [field]: undefined }));
@@ -95,31 +87,27 @@ const ProductForm = ({ product, onSuccess }) => {
         e.preventDefault();
         if (validateForm()) {
             try {
-                // Map to FormData for API
                 const apiData = new FormData();
 
-                // Text Fields
                 apiData.append('productCategory', formData.category);
-                apiData.append('productSubCategory', formData.subCategories.join(', ')); // Assuming single or comma separated
+                apiData.append('productSubCategory', formData.subCategories.join(', '));
                 apiData.append('productName', formData.productName);
                 apiData.append('hindiName', formData.hindiName);
                 apiData.append('technicalName', formData.technicalName);
                 apiData.append('productDescription', formData.description);
                 apiData.append('hsnSacCode', formData.hsnCode);
 
-                // JSON Fields (Stringified)
                 apiData.append('pricing', JSON.stringify({
-                    mrpWithGst: formData.skus[0]?.mrp, // Using first SKU as primary for now, or map structure as needed
-                    amountWithGst: formData.skus[0]?.basePrice // Adjust based on exact backend requirement
+                    mrpWithGst: formData.skus[0]?.mrp,
+                    amountWithGst: formData.skus[0]?.basePrice
                 }));
                 apiData.append('crops', JSON.stringify(formData.crops));
-                apiData.append('skuPacking', JSON.stringify(formData.skus)); // Sending full SKU array
+                apiData.append('skuPacking', JSON.stringify(formData.skus));
                 apiData.append('insect', JSON.stringify(formData.insects));
                 apiData.append('fungiside', JSON.stringify(formData.fungus));
                 apiData.append('weed', JSON.stringify(formData.weeds));
-                apiData.append('socialMediaVideoLink', JSON.stringify(formData.socialLinks));
+                apiData.append('socialMediaVideoLinks', JSON.stringify(formData.socialLinks));
 
-                // Optional/Files
                 if (images.length > 0) {
                     images.forEach(img => apiData.append('productImages', img));
                 }
@@ -130,12 +118,10 @@ const ProductForm = ({ product, onSuccess }) => {
                 console.log('Submitting Product API Data...');
 
                 if (product) {
-                    // Update Mode
-                    await productAPI.updateProduct(product.id || product._id || formData.productId, apiData);
+                    await productAPI.update(product.id || product._id || formData.productId, apiData);
                     alert('Product Updated Successfully!');
                 } else {
-                    // Create Mode
-                    await productAPI.createProduct(apiData);
+                    await productAPI.create(apiData);
                     alert('Product Created Successfully!');
                 }
 
@@ -151,7 +137,6 @@ const ProductForm = ({ product, onSuccess }) => {
         }
     };
 
-    // SKU Helpers
     const handleAddSku = () => setFormData(prev => ({ ...prev, skus: [...prev.skus, { id: Date.now(), unit: '', mrp: '', basePrice: '', gst: '', gstAmount: '', totalAmount: '' }] }));
     const handleRemoveSku = (id) => formData.skus.length > 1 && setFormData(prev => ({ ...prev, skus: prev.skus.filter(s => s.id !== id) }));
     const handleSkuChange = (id, field, value) => {
@@ -162,7 +147,6 @@ const ProductForm = ({ product, onSuccess }) => {
 
                 const updatedSku = { ...s, [field]: value };
 
-                // Automatic Calculations
                 if (field === 'basePrice' || field === 'gst') {
                     const priceNum = parseFloat(field === 'basePrice' ? value : s.basePrice) || 0;
                     const gstNum = parseFloat(field === 'gst' ? value : s.gst) || 0;
@@ -177,11 +161,9 @@ const ProductForm = ({ product, onSuccess }) => {
         }));
     };
 
-    // Media Helpers
     const handleImageUpload = (e) => setImages(prev => [...prev, ...Array.from(e.target.files)]);
     const removeImage = (index) => setImages(prev => prev.filter((_, i) => i !== index));
 
-    // Social Links Helpers
     const handleSocialLinkChange = (id, field, value) => setFormData(prev => ({ ...prev, socialLinks: prev.socialLinks.map(l => l.id === id ? { ...l, [field]: value } : l) }));
     const handleAddSocialLink = () => formData.socialLinks.length < 6 && setFormData(prev => ({ ...prev, socialLinks: [...prev.socialLinks, { id: Date.now(), platform: '', url: '' }] }));
     const handleRemoveSocialLink = (id) => setFormData(prev => ({ ...prev, socialLinks: prev.socialLinks.filter(l => l.id !== id) }));
@@ -216,7 +198,6 @@ const ProductForm = ({ product, onSuccess }) => {
                 handleRemoveSocialLink={handleRemoveSocialLink}
             />
 
-            {/* Form Actions */}
             <div className="pt-8 flex justify-end gap-3 sticky bottom-0 bg-background/80 backdrop-blur-sm py-4 border-t border-border z-20">
                 <button type="button" className="px-6 py-2.5 border border-border rounded-xl text-sm font-bold hover:bg-muted transition-colors">
                     Save as Draft

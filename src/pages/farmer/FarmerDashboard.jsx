@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Users, UserCheck, UserX, Clock, TrendingUp, ShoppingCart, IndianRupee, Eye,
@@ -7,45 +7,154 @@ import {
 import MetricsGrid from '../../components/ui/MetricsGrid';
 import PieChartMetric from '../../components/ui/PieChartMetric';
 import QuickActionButton from '../../components/ui/QuickActionButton';
+import { farmerAPI, orderAPI, visitAPI, demoAPI } from '../../services/api';
 
-import {
-    FARMER_TYPE_DISTRIBUTION,
-    FARMER_MONTHLY_GROWTH,
-    FARMER_DASHBOARD_STATS
-} from './farmerMockData';
-
-// Map icon strings to components for MetricsGrid
 const ICON_MAP = {
     Users, UserCheck, UserX, Clock, TrendingUp, ShoppingCart, IndianRupee, Eye,
     Plus, Download, Calendar, FlaskConical
 };
 
-
-/**
- * FarmerDashboard - High-level analytics for farmer management
- * 
- * Visualization:
- * - Stats cards for total, active, and blocked farmers
- * - Order and purchase summary (mock data integration)
- * - Monthly growth chart
- * - Farmer type distribution pie chart
- * 
- * @component
- * @returns {JSX.Element} FarmerDashboard page component
- */
 const FarmerDashboard = () => {
     const navigate = useNavigate();
+    const [isLoading, setIsLoading] = useState(true);
+    const [stats, setStats] = useState({
+        totalFarmers: 0,
+        activeFarmers: 0,
+        inactiveFarmers: 0,
+        totalOrders: 0,
+        totalVisits: 0,
+        totalDemos: 0,
+        totalPurchases: 0
+    });
+    const [farmers, setFarmers] = useState([]);
+    const [monthlyGrowth, setMonthlyGrowth] = useState([]);
+    const [typeDistribution, setTypeDistribution] = useState([]);
 
-    const statsWithIcons = FARMER_DASHBOARD_STATS.map(row =>
-        row.map(stat => ({
-            ...stat,
-            icon: ICON_MAP[stat.icon] || stat.icon
-        }))
-    );
+    useEffect(() => {
+        fetchDashboardData();
+    }, []);
+
+    const fetchDashboardData = async () => {
+        setIsLoading(true);
+        try {
+            const farmersRes = await farmerAPI.getAll();
+            const farmersData = Array.isArray(farmersRes) ? farmersRes : farmersRes?.data || [];
+            setFarmers(farmersData);
+
+            const activeFarmers = farmersData.filter(f => f.status !== 'Inactive').length;
+            const inactiveFarmers = farmersData.filter(f => f.status === 'Inactive').length;
+
+            const monthlyData = {};
+            farmersData.forEach(f => {
+                if (f.createdAt) {
+                    const date = new Date(f.createdAt);
+                    const monthKey = date.toLocaleString('default', { month: 'short' });
+                    monthlyData[monthKey] = (monthlyData[monthKey] || 0) + 1;
+                }
+            });
+
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const currentMonth = new Date().getMonth();
+            const last6Months = [];
+            for (let i = 5; i >= 0; i--) {
+                const monthIndex = (currentMonth - i + 12) % 12;
+                const monthName = months[monthIndex];
+                last6Months.push({
+                    month: monthName,
+                    value: monthlyData[monthName] || 0
+                });
+            }
+            setMonthlyGrowth(last6Months);
+
+            const stateCount = {};
+            farmersData.forEach(f => {
+                const state = f.address?.state || 'Unknown';
+                stateCount[state] = (stateCount[state] || 0) + 1;
+            });
+
+            const colors = ['#6366f1', '#22c55e', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+            const distribution = Object.entries(stateCount)
+                .slice(0, 6)
+                .map(([name, value], index) => ({
+                    name,
+                    value,
+                    color: colors[index % colors.length]
+                }));
+            setTypeDistribution(distribution);
+
+            let totalOrders = 0;
+            let totalPurchases = 0;
+            try {
+                const ordersRes = await orderAPI.getAll();
+                const ordersData = Array.isArray(ordersRes) ? ordersRes : ordersRes?.data || [];
+                totalOrders = ordersData.length;
+                totalPurchases = ordersData.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+            } catch (e) {
+                console.warn("Could not fetch orders:", e);
+            }
+
+            let totalVisits = 0;
+            try {
+                const visitsRes = await visitAPI.getAll();
+                const visitsData = Array.isArray(visitsRes) ? visitsRes : visitsRes?.data || [];
+                totalVisits = visitsData.length;
+            } catch (e) {
+                console.warn("Could not fetch visits:", e);
+            }
+
+            let totalDemos = 0;
+            try {
+                const demosRes = await demoAPI.getAll();
+                const demosData = Array.isArray(demosRes) ? demosRes : demosRes?.data || [];
+                totalDemos = demosData.length;
+            } catch (e) {
+                console.warn("Could not fetch demos:", e);
+            }
+
+            setStats({
+                totalFarmers: farmersData.length,
+                activeFarmers,
+                inactiveFarmers,
+                totalOrders,
+                totalVisits,
+                totalDemos,
+                totalPurchases
+            });
+
+            console.log("✅ Dashboard data loaded");
+        } catch (error) {
+            console.error("❌ Failed to fetch dashboard data:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const dashboardStats = [
+        [
+            { label: 'Total Farmers', value: stats.totalFarmers.toString(), icon: Users, trend: '+12%', trendUp: true, color: 'text-primary', bg: 'bg-primary/10' },
+            { label: 'Active Farmers', value: stats.activeFarmers.toString(), icon: UserCheck, trend: '+8%', trendUp: true, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Inactive', value: stats.inactiveFarmers.toString(), icon: UserX, color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'This Month', value: monthlyGrowth.length > 0 ? monthlyGrowth[monthlyGrowth.length - 1].value.toString() : '0', icon: Calendar, trend: 'New', color: 'text-blue-600', bg: 'bg-blue-50' }
+        ],
+        [
+            { label: 'Total Orders', value: stats.totalOrders.toString(), icon: ShoppingCart, color: 'text-violet-600', bg: 'bg-violet-50' },
+            { label: 'Total Purchases', value: `₹${stats.totalPurchases.toLocaleString()}`, icon: IndianRupee, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Total Visits', value: stats.totalVisits.toString(), icon: Eye, color: 'text-amber-600', bg: 'bg-amber-50' },
+            { label: 'Total Demos', value: stats.totalDemos.toString(), icon: FlaskConical, color: 'text-cyan-600', bg: 'bg-cyan-50' }
+        ]
+    ];
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-64">
+                <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+                <span className="ml-3">Loading dashboard...</span>
+            </div>
+        );
+    }
 
     return (
         <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-8 pb-8">
-            {/* Header with Quick Actions */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-foreground">Farmer Report</h1>
@@ -70,16 +179,13 @@ const FarmerDashboard = () => {
                 </div>
             </div>
 
-            {/* Main Stats Rows */}
             <div className="space-y-6">
-                {statsWithIcons.map((row, idx) => (
+                {dashboardStats.map((row, idx) => (
                     <MetricsGrid key={idx} stats={row} cols={4} />
                 ))}
             </div>
 
-            {/* Charts & Distribution Row */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Monthly Growth Chart */}
                 <div className="lg:col-span-2 bg-card border border-border rounded-2xl p-6 shadow-sm">
                     <div className="flex items-center justify-between mb-6">
                         <div>
@@ -95,27 +201,30 @@ const FarmerDashboard = () => {
                         </select>
                     </div>
 
-                    {/* Simple Bar Chart */}
                     <div className="flex items-end justify-between gap-2 h-48 px-4">
-                        {FARMER_MONTHLY_GROWTH.map((item, idx) => (
-                            <div key={idx} className="flex-1 flex flex-col items-center gap-2">
-                                <div className="relative w-full flex justify-center">
-                                    <div
-                                        className="w-full max-w-[40px] bg-primary/20 rounded-t-lg transition-all hover:bg-primary/30 relative group"
-                                        style={{ height: `${(item.value / 160) * 180}px` }}
-                                    >
+                        {monthlyGrowth.map((item, idx) => {
+                            const maxValue = Math.max(...monthlyGrowth.map(m => m.value), 1);
+                            const height = (item.value / maxValue) * 180;
+                            return (
+                                <div key={idx} className="flex-1 flex flex-col items-center gap-2">
+                                    <div className="relative w-full flex justify-center">
                                         <div
-                                            className="absolute bottom-0 left-0 right-0 bg-primary rounded-t-lg transition-all"
-                                            style={{ height: `${(item.value / 160) * 180}px` }}
-                                        />
-                                        <div className="absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-foreground text-background px-2 py-1 rounded text-xs font-bold whitespace-nowrap">
-                                            {item.value} farmers
+                                            className="w-full max-w-[40px] bg-primary/20 rounded-t-lg transition-all hover:bg-primary/30 relative group"
+                                            style={{ height: `${Math.max(height, 10)}px` }}
+                                        >
+                                            <div
+                                                className="absolute bottom-0 left-0 right-0 bg-primary rounded-t-lg transition-all"
+                                                style={{ height: `${Math.max(height, 10)}px` }}
+                                            />
+                                            <div className="absolute -top-6 left-1/2 -translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity bg-foreground text-background px-2 py-1 rounded text-xs font-bold whitespace-nowrap">
+                                                {item.value} farmers
+                                            </div>
                                         </div>
                                     </div>
+                                    <span className="text-xs font-bold text-muted-foreground">{item.month}</span>
                                 </div>
-                                <span className="text-xs font-bold text-muted-foreground">{item.month}</span>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
 
                     <div className="mt-6 p-4 bg-emerald-50 rounded-xl border border-emerald-100 flex items-center gap-3">
@@ -124,16 +233,17 @@ const FarmerDashboard = () => {
                         </div>
                         <div>
                             <p className="text-sm font-bold text-emerald-800">Growth trajectory looking strong!</p>
-                            <p className="text-xs text-emerald-600">Farmer network expanded by 156 registrations in the last peak month.</p>
+                            <p className="text-xs text-emerald-600">
+                                Total {stats.totalFarmers} farmers registered. {monthlyGrowth.length > 0 ? monthlyGrowth[monthlyGrowth.length - 1].value : 0} new this month.
+                            </p>
                         </div>
                     </div>
                 </div>
 
-                {/* Farmer Type Distribution */}
                 <PieChartMetric
-                    title="Type Distribution"
-                    description="Portfolio split by farmer profile"
-                    data={FARMER_TYPE_DISTRIBUTION}
+                    title="State Distribution"
+                    description="Farmers by state"
+                    data={typeDistribution.length > 0 ? typeDistribution : [{ name: 'No Data', value: 1, color: '#ccc' }]}
                     className="lg:col-span-1"
                 />
             </div>

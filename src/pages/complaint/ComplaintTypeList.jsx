@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, AlertCircle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import Modal from '../../components/ui/Modal';
@@ -22,62 +22,79 @@ const Input = ({ label, required, ...props }) => (
     </div>
 );
 
-/**
- * ComplaintTypeList - Configuration for complaint categories
- * 
- * Features:
- * - CRUD operations for complaint types (e.g., Product Quality, Delivery Delay)
- * - Searchable list of all configured types
- * - Simple modal interface for adding and editing types
- * - Master data management for the complaint system
- * 
- * @component
- * @returns {JSX.Element} ComplaintTypeList page component
- */
+const MOCK_COMPLAINT_TYPES = [
+    { id: 1, name: 'Product Quality' },
+    { id: 2, name: 'Delivery Delay' },
+    { id: 3, name: 'Payment Issue' },
+    { id: 4, name: 'Stock Issue' },
+    { id: 5, name: 'App Bug' },
+];
+
 const ComplaintTypeList = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(50);
-
-    const [formData, setFormData] = useState({
-        name: ''
-    });
-
-    const [data, setData] = useState([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [formData, setFormData] = useState({ name: '' });
+    const [data, setData] = useState(MOCK_COMPLAINT_TYPES);
 
     const filteredData = data.filter(item =>
-        item.name.toLowerCase().includes(searchTerm.toLowerCase())
+        (item.name || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     const handleEdit = (item) => {
         setEditingItem(item);
-        setFormData({
-            name: item.name
-        });
+        setFormData({ name: item.name });
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id) => {
-        setData(data.filter(item => item.id !== id));
+    const handleDelete = async (id) => {
+        if (!window.confirm('Delete this complaint type?')) return;
+        try {
+            setData(data.filter(item => item.id !== id));
+            console.log("✅ Complaint type deleted");
+        } catch (error) {
+            console.error("❌ Failed to delete:", error);
+        }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        const newItem = {
-            id: editingItem ? editingItem.id : Date.now(),
-            ...formData,
-        };
-
-        if (editingItem) {
-            setData(data.map(item => item.id === editingItem.id ? newItem : item));
-        } else {
-            setData([...data, newItem]);
+        
+        if (!formData.name.trim()) {
+            alert('Please enter a type name');
+            return;
         }
-        setIsModalOpen(false);
+
+        try {
+            const newItem = {
+                id: editingItem ? editingItem.id : Date.now(),
+                name: formData.name.trim(),
+            };
+
+            if (editingItem) {
+                setData(data.map(item => item.id === editingItem.id ? newItem : item));
+                console.log("✅ Complaint type updated");
+            } else {
+                setData([...data, newItem]);
+                console.log("✅ Complaint type created");
+            }
+            
+            setIsModalOpen(false);
+            setEditingItem(null);
+            setFormData({ name: '' });
+        } catch (error) {
+            console.error("❌ Failed to save:", error);
+            alert("Failed to save complaint type");
+        }
+    };
+
+    const openAddModal = () => {
         setEditingItem(null);
         setFormData({ name: '' });
+        setIsModalOpen(true);
     };
 
     return (
@@ -90,11 +107,7 @@ const ComplaintTypeList = () => {
                         icon: Plus,
                         label: "Add New Type",
                         variant: "primary",
-                        onClick: () => {
-                            setEditingItem(null);
-                            setFormData({ name: '' });
-                            setIsModalOpen(true);
-                        }
+                        onClick: openAddModal
                     }
                 ]}
             />
@@ -110,6 +123,9 @@ const ComplaintTypeList = () => {
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                         />
+                    </div>
+                    <div className="text-sm text-muted-foreground">
+                        Total: <span className="font-bold text-foreground">{data.length}</span> types
                     </div>
                 </div>
 
@@ -133,12 +149,14 @@ const ComplaintTypeList = () => {
                                                 <button
                                                     onClick={() => handleEdit(item)}
                                                     className="p-2 rounded-lg hover:bg-primary/10 text-primary transition-colors"
+                                                    title="Edit"
                                                 >
                                                     <Edit2 size={16} />
                                                 </button>
                                                 <button
                                                     onClick={() => handleDelete(item.id)}
                                                     className="p-2 rounded-lg hover:bg-destructive/10 text-destructive transition-colors"
+                                                    title="Delete"
                                                 >
                                                     <Trash2 size={16} />
                                                 </button>
@@ -152,7 +170,7 @@ const ComplaintTypeList = () => {
                                         <EmptyState
                                             icon={AlertCircle}
                                             title="No complaint types found"
-                                            description="Try adjusting your search or add a new complaint type."
+                                            description={searchTerm ? "Try adjusting your search." : "Add a new complaint type to get started."}
                                             variant="compact"
                                         />
                                     </td>
@@ -164,13 +182,13 @@ const ComplaintTypeList = () => {
 
                 <Pagination
                     currentPage={currentPage}
-                    totalPages={1}
+                    totalPages={Math.ceil(filteredData.length / pageSize) || 1}
                     pageSize={pageSize}
                     onPageChange={setCurrentPage}
                     onPageSizeChange={setPageSize}
                     totalEntries={filteredData.length}
-                    startEntry={filteredData.length > 0 ? 1 : 0}
-                    endEntry={filteredData.length}
+                    startEntry={filteredData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+                    endEntry={Math.min(currentPage * pageSize, filteredData.length)}
                 />
             </Card>
 

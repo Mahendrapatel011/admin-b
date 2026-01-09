@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Play, Square, Timer, Users, Package, Wheat } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-// Components
 import Modal from '../../components/ui/Modal';
 import AddFarmerForm from '../../components/features/farmer/AddFarmerForm';
 import WorkSessionStatus from './components/WorkSessionStatus';
@@ -12,8 +11,8 @@ import WorkCompletionSummary from './components/WorkCompletionSummary';
 import DemoConfigSection from './components/DemoConfigSection';
 import LocationSelector from './components/LocationSelector';
 
-// Mock Data & Helpers
-import { MOCK_FARMERS, MOCK_PRODUCTS, MOCK_CROPS, MOCK_LOCATION, formatDuration } from './mockData';
+import { MOCK_FARMERS, MOCK_PRODUCTS, MOCK_CROPS, formatDuration } from './mockData';
+import { demoAPI, farmerAPI, productAPI } from '../../services/api';
 
 const DemoManager = ({ isModal = false, onClose = () => { } }) => {
     const [isDemoActive, setIsDemoActive] = useState(false);
@@ -26,13 +25,61 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
     const [isAddFarmerModalOpen, setIsAddFarmerModalOpen] = useState(false);
     const [timer, setTimer] = useState(0);
     const [searchResult, setSearchResult] = useState(null);
+    const [currentDemoId, setCurrentDemoId] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
     const timerRef = useRef(null);
     const searchInputRef = useRef(null);
 
-    // Demo-specific state
     const [selectedProducts, setSelectedProducts] = useState([]);
     const [selectedCrops, setSelectedCrops] = useState([]);
     const [demoNotes, setDemoNotes] = useState('');
+
+    const [farmers, setFarmers] = useState(MOCK_FARMERS);
+    const [products, setProducts] = useState(MOCK_PRODUCTS);
+
+    useEffect(() => {
+        fetchMasterData();
+    }, []);
+
+    const fetchMasterData = async () => {
+        try {
+            const [farmersRes, productsRes] = await Promise.allSettled([
+                farmerAPI.getAll(),
+                productAPI.getAll()
+            ]);
+
+            if (farmersRes.status === 'fulfilled') {
+                const farmersData = farmersRes.value?.data || farmersRes.value || [];
+                if (Array.isArray(farmersData) && farmersData.length > 0) {
+                    const mapped = farmersData.map(f => ({
+                        id: f._id || f.id,
+                        name: f.farmerName || f.name,
+                        mobile: f.mobileNumber || f.mobile,
+                        village: f.address?.village || '',
+                        district: f.address?.district || '',
+                        crops: f.crops || []
+                    }));
+                    setFarmers(mapped);
+                    console.log("✅ Farmers for demo loaded:", mapped.length);
+                }
+            }
+
+            if (productsRes.status === 'fulfilled') {
+                const productsData = productsRes.value?.data || productsRes.value || [];
+                if (Array.isArray(productsData) && productsData.length > 0) {
+                    const mapped = productsData.map(p => ({
+                        id: p._id || p.productId || p.id,
+                        name: p.productName || p.name,
+                        category: p.productCategory || p.category
+                    }));
+                    setProducts(mapped);
+                    console.log("✅ Products for demo loaded:", mapped.length);
+                }
+            }
+        } catch (error) {
+            console.error("❌ Failed to fetch master data:", error);
+        }
+    };
 
     useEffect(() => {
         if (isDemoActive) {
@@ -44,16 +91,13 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
     }, [isDemoActive]);
 
     const handleStartDemo = useCallback(() => {
-        // Check if geolocation is supported
         if (!navigator.geolocation) {
             alert('⚠️ GPS Not Supported\n\nYour browser does not support location services. Please use a modern browser to start a demo.');
             return;
         }
 
-        // Request GPS permission and location
         navigator.geolocation.getCurrentPosition(
             (position) => {
-                // SUCCESS - Only start demo after getting location
                 setIsDemoActive(true);
                 setStartTime(new Date());
                 setEndTime(null);
@@ -62,6 +106,7 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                 setSelectedProducts([]);
                 setSelectedCrops([]);
                 setDemoNotes('');
+                setCurrentDemoId(null);
                 setCurrentLocation({
                     lat: position.coords.latitude.toFixed(6),
                     lng: position.coords.longitude.toFixed(6),
@@ -69,7 +114,6 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                 });
             },
             (error) => {
-                // FAILURE - Don't start demo
                 console.error('Location error:', error);
 
                 let errorMessage = '⚠️ GPS Permission Required\n\n';
@@ -93,7 +137,85 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
         );
     }, []);
 
-    const handleEndDemo = () => { setIsDemoActive(false); setEndTime(new Date()); };
+    const handleEndDemo = async () => {
+        if (addedFarmers.length === 0) {
+            alert('Please add at least one farmer before ending the demo.');
+            return;
+        }
+
+        if (selectedProducts.length === 0) {
+            alert('Please select at least one product for the demo.');
+            return;
+        }
+
+        setIsSubmitting(true);
+
+        try {
+            const now = new Date();
+            const endTimeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}`;
+
+            if (currentDemoId) {
+                await demoAPI.update(currentDemoId, { endTime: endTimeStr });
+                console.log("✅ Demo updated with endTime:", currentDemoId);
+            } else {
+                const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
+
+                const demoPayload = {
+                    farmerId: addedFarmers.map(f => f.id),
+                    date: new Date().toISOString().split('T')[0],
+                    startTime: startTimeStr,
+                    location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Demo',
+                    crops: selectedCrops.map(c => c.name || c),
+                    products: selectedProducts.map(p => p.name || p)
+                };
+
+                const response = await demoAPI.create(demoPayload);
+                const demoId = response?.data?._id || response?._id || response?.demoId;
+
+                if (demoId) {
+                    await demoAPI.update(demoId, { endTime: endTimeStr });
+                    console.log("✅ Demo created and ended:", demoId);
+                } else {
+                    console.log("✅ Demo created (no ID returned for update)");
+                }
+            }
+
+            setIsDemoActive(false);
+            setEndTime(now);
+        } catch (error) {
+            console.error("❌ Failed to save demo:", error);
+            alert('Failed to save demo. Please try again.');
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const createDemoOnFirstFarmer = async (farmer) => {
+        if (currentDemoId) return;
+
+        try {
+            const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
+
+            const demoPayload = {
+                farmerId: [farmer.id],
+                date: new Date().toISOString().split('T')[0],
+                startTime: startTimeStr,
+                location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Demo',
+                crops: selectedCrops.map(c => c.name || c),
+                products: selectedProducts.map(p => p.name || p)
+            };
+
+            const response = await demoAPI.create(demoPayload);
+            const demoId = response?.data?._id || response?._id || response?.demoId;
+
+            if (demoId) {
+                setCurrentDemoId(demoId);
+                console.log("✅ Demo created:", demoId);
+            }
+        } catch (error) {
+            console.error("❌ Failed to create demo:", error);
+        }
+    };
 
     useEffect(() => {
         if (isModal && !isDemoActive) handleStartDemo();
@@ -105,16 +227,53 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
         setSearchTerm(value);
         setSearchResult(null);
         if (value.length === 10) {
-            const farmer = MOCK_FARMERS.find(f => f.mobile === value);
+            const farmer = farmers.find(f => f.mobile === value);
             setSearchResult(farmer ? { type: 'match', data: farmer } : { type: 'no-match' });
         }
     };
 
-    const handleAddFromSearch = (farmer) => {
+    const handleAddFromSearch = async (farmer) => {
         if (!addedFarmers.find(af => af.id === farmer.id)) {
-            setAddedFarmers([...addedFarmers, { ...farmer, time: new Date().toLocaleTimeString() }]);
+            const newFarmer = { ...farmer, time: new Date().toLocaleTimeString() };
+            setAddedFarmers(prev => [...prev, newFarmer]);
+
+            if (addedFarmers.length === 0 && selectedProducts.length > 0) {
+                await createDemoOnFirstFarmer(farmer);
+            }
         }
-        setSearchTerm(''); setSearchResult(null); searchInputRef.current?.focus();
+        setSearchTerm('');
+        setSearchResult(null);
+        searchInputRef.current?.focus();
+    };
+
+    const handleNewFarmerAdded = async (data) => {
+        try {
+            const response = await farmerAPI.create(data);
+            const newFarmer = response?.data || response;
+            const farmerForList = {
+                id: newFarmer._id || newFarmer.id || Date.now(),
+                name: newFarmer.farmerName || data.farmerName,
+                mobile: newFarmer.mobileNumber || data.mobileNumber,
+                village: newFarmer.address?.village || data.address?.village || '',
+                time: new Date().toLocaleTimeString()
+            };
+
+            setAddedFarmers(prev => [...prev, farmerForList]);
+
+            if (addedFarmers.length === 0 && selectedProducts.length > 0) {
+                await createDemoOnFirstFarmer(farmerForList);
+            }
+
+            setIsAddFarmerModalOpen(false);
+            setSearchTerm('');
+            console.log("✅ New farmer added to demo:", farmerForList.name);
+        } catch (error) {
+            console.error("❌ Failed to create farmer:", error);
+            const localFarmer = { ...data, id: Date.now(), time: new Date().toLocaleTimeString() };
+            setAddedFarmers(prev => [...prev, localFarmer]);
+            setIsAddFarmerModalOpen(false);
+            setSearchTerm('');
+        }
     };
 
     return (
@@ -130,8 +289,12 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                             <Play size={24} fill="currentColor" /> Start New Demo
                         </button>
                     ) : (
-                        <button onClick={handleEndDemo} className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95">
-                            <Square size={24} fill="currentColor" /> End Demo
+                        <button 
+                            onClick={handleEndDemo} 
+                            disabled={isSubmitting}
+                            className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95 disabled:opacity-50"
+                        >
+                            <Square size={24} fill="currentColor" /> {isSubmitting ? 'Saving...' : 'End Demo'}
                         </button>
                     )}
                 </div>
@@ -150,7 +313,8 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                                 selectedProducts={selectedProducts} setSelectedProducts={setSelectedProducts}
                                 selectedCrops={selectedCrops} setSelectedCrops={setSelectedCrops}
                                 demoNotes={demoNotes} setDemoNotes={setDemoNotes}
-                                masterProducts={MOCK_PRODUCTS} masterCrops={MOCK_CROPS}
+                                masterProducts={products}
+                                masterCrops={MOCK_CROPS}
                             />
                             <FarmerSelector
                                 searchTerm={searchTerm}
@@ -168,13 +332,13 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                         />
                     </div>
 
-                    {/* End Demo Button - Always visible when demo is active */}
                     <div className="flex justify-center pt-4">
                         <button
                             onClick={handleEndDemo}
-                            className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95"
+                            disabled={isSubmitting}
+                            className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95 disabled:opacity-50"
                         >
-                            <Square size={24} fill="currentColor" /> End Demo
+                            <Square size={24} fill="currentColor" /> {isSubmitting ? 'Saving...' : 'End Demo'}
                         </button>
                     </div>
                 </>
@@ -196,11 +360,9 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
             <Modal isOpen={isAddFarmerModalOpen} onClose={() => setIsAddFarmerModalOpen(false)} title="Register New Farmer" maxWidth="max-w-2xl">
                 <div className="p-2 space-y-6">
                     <AddFarmerForm
-                        initialMobile={searchTerm} onCancel={() => setIsAddFarmerModalOpen(false)}
-                        onSubmit={(data) => {
-                            setAddedFarmers([...addedFarmers, { ...data, id: Date.now(), time: new Date().toLocaleTimeString() }]);
-                            setIsAddFarmerModalOpen(false); setSearchTerm('');
-                        }}
+                        initialMobile={searchTerm}
+                        onCancel={() => setIsAddFarmerModalOpen(false)}
+                        onSubmit={handleNewFarmerAdded}
                     />
                 </div>
             </Modal>

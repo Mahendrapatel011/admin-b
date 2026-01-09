@@ -1,30 +1,19 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Plus, Package, Layers, Tag, FileText } from 'lucide-react';
-
-// Components
 import PageHeader from '../../components/ui/PageHeader';
 import Modal from '../../components/ui/Modal';
 import ProductForm from '../../components/features/product/ProductForm';
 import ProductListAnalytics from './components/ProductListAnalytics';
 import ProductListTable from './components/ProductListTable';
 import ProductDetailModal from './components/ProductDetailModal';
-
-// Mock Data
 import { PRODUCT_MASTER_DATA, MOCK_PRODUCTS } from './mockData';
 import { productAPI } from '../../services/api';
 
-/**
- * ProductList - Master catalog management
- * Orchestrates specialized components for catalog analytics and management.
- * 
- * @component
- */
 const ProductList = () => {
     const navigate = useNavigate();
     const location = useLocation();
 
-    // States
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [currentPage, setCurrentPage] = useState(1);
@@ -33,14 +22,9 @@ const ProductList = () => {
     const [selectedStatus, setSelectedStatus] = useState('All');
     const [selectedProduct, setSelectedProduct] = useState(null);
     const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
-
-    // Initial products from centralized mock data
-    // Initial products from centralized mock data
-    // const [products, setProducts] = useState(MOCK_PRODUCTS);
     const [products, setProducts] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
 
-    // Fetch Products from API
     useEffect(() => {
         fetchProducts();
     }, []);
@@ -48,18 +32,38 @@ const ProductList = () => {
     const fetchProducts = async () => {
         try {
             setIsLoading(true);
-            const data = await productAPI.getAllProducts();
-            // Assuming API returns an array of products directly, or { data: [...] }
-            // Adjust mapping based on actual API response structure
-            const productList = Array.isArray(data) ? data : (data.products || []);
+            const data = await productAPI.getAll();
+            const productList = Array.isArray(data) ? data : (data?.data || data?.products || []);
+            
+            const mappedProducts = productList.map(p => ({
+                id: p._id || p.productId || p.id,
+                name: p.productName || p.name,
+                hindiName: p.hindiName || '',
+                category: p.productCategory || p.category || 'Uncategorized',
+                subCategory: p.productSubCategory || p.subCategory || '',
+                technical: p.technicalName || p.technical || '',
+                sku: p.productId || p.sku || 'N/A',
+                skus: p.skuPacking || p.skus || [],
+                mrp: p.pricing?.mrpWithGst || p.mrp || 0,
+                price: p.pricing?.displayPriceWithGst || p.price || 0,
+                stock: p.stock || 100,
+                status: p.status || 'Active',
+                image: p.productImages?.[0] || p.image || '',
+                crops: p.crops || [],
+                description: p.productDescription || p.description || '',
+                hsnCode: p.hsnSacCode || p.hsnCode || '',
+                batchNumber: p.batchNumber || '',
+                ...p
+            }));
 
-            // If API is empty/fails, fallback to MOCK for demo purposes (Optional)
-            // if (productList.length === 0) setProducts(MOCK_PRODUCTS);
-            // else 
-            setProducts(productList);
+            if (mappedProducts.length === 0) {
+                setProducts(MOCK_PRODUCTS);
+            } else {
+                setProducts(mappedProducts);
+            }
+            console.log("✅ Products loaded:", mappedProducts.length);
         } catch (error) {
-            console.error("Failed to fetch products", error);
-            // Fallback to MOCK if API fails (for development continuity)
+            console.error("❌ Failed to fetch products", error);
             setProducts(MOCK_PRODUCTS);
         } finally {
             setIsLoading(false);
@@ -68,31 +72,28 @@ const ProductList = () => {
 
     const dashboardFilter = location.state?.filter;
 
-    // Analytics Stats Calculation
     const stats = useMemo(() => [
         { label: 'Total Products', value: products.length, icon: Package, color: 'text-primary', bg: 'bg-primary/10', filter: 'all' },
         { label: 'Active Categories', value: new Set(products.map(p => p.category)).size, icon: Layers, color: 'text-blue-600', bg: 'bg-blue-50', filter: 'active' },
-        { label: 'Sub Categories', value: new Set(products.flatMap(p => p.subCategory)).size, icon: Tag, color: 'text-emerald-600', bg: 'bg-emerald-50', filter: 'active-sub' },
-        { label: 'SKU Variants', value: products.reduce((acc, p) => acc + p.skus.length, 0), icon: Tag, color: 'text-amber-600', bg: 'bg-amber-50', filter: 'sku' },
-        { label: 'Low Stock Items', value: products.filter(p => p.stock < 100).length, icon: FileText, color: 'text-purple-600', bg: 'bg-purple-50', filter: 'schema' },
+        { label: 'Sub Categories', value: new Set(products.map(p => p.subCategory).filter(Boolean)).size, icon: Tag, color: 'text-emerald-600', bg: 'bg-emerald-50', filter: 'active-sub' },
+        { label: 'SKU Variants', value: products.reduce((acc, p) => acc + (Array.isArray(p.skus) ? p.skus.length : 0), 0), icon: Tag, color: 'text-amber-600', bg: 'bg-amber-50', filter: 'sku' },
+        { label: 'Low Stock Items', value: products.filter(p => (p.stock || 0) < 100).length, icon: FileText, color: 'text-purple-600', bg: 'bg-purple-50', filter: 'schema' },
     ], [products]);
 
-    // Filter Logic
     const filteredProducts = useMemo(() => {
         return products.filter(product => {
             const searchLower = searchTerm.toLowerCase();
 
             const matchesSearch =
-                product.name.toLowerCase().includes(searchLower) ||
-                (product.technical && product.technical.toLowerCase().includes(searchLower)) ||
-                product.sku.toLowerCase().includes(searchLower);
+                (product.name || '').toLowerCase().includes(searchLower) ||
+                (product.technical || '').toLowerCase().includes(searchLower) ||
+                (product.sku || '').toLowerCase().includes(searchLower);
 
             const matchesCategory = selectedCategory === 'All' || product.category === selectedCategory;
             const matchesStatus = selectedStatus === 'All' || product.status === selectedStatus;
 
-            // Handle filters passed from dashboard
             if (dashboardFilter === 'active' && product.status !== 'Active') return false;
-            if (dashboardFilter === 'out-of-stock' && product.stock > 0) return false;
+            if (dashboardFilter === 'out-of-stock' && (product.stock || 0) > 0) return false;
 
             return matchesSearch && matchesCategory && matchesStatus;
         });
@@ -105,9 +106,16 @@ const ProductList = () => {
         navigate('/product/list', { state: {} });
     };
 
-    const handleDelete = (id) => {
+    const handleDelete = async (id) => {
         if (window.confirm('Are you sure you want to delete this product?')) {
-            setProducts(p => p.filter(x => x.id !== id));
+            try {
+                await productAPI.delete(id);
+                setProducts(p => p.filter(x => x.id !== id && x._id !== id));
+                console.log("✅ Product deleted:", id);
+            } catch (error) {
+                console.error("❌ Failed to delete product", error);
+                setProducts(p => p.filter(x => x.id !== id));
+            }
         }
     };
 
@@ -121,7 +129,6 @@ const ProductList = () => {
                 ]}
             />
 
-            {/* Analytics Section */}
             <ProductListAnalytics
                 stats={stats}
                 monthlySales={PRODUCT_MASTER_DATA.monthlySales}
@@ -129,7 +136,6 @@ const ProductList = () => {
                 dashboardFilter={dashboardFilter}
             />
 
-            {/* list Table Section */}
             <ProductListTable
                 products={filteredProducts}
                 searchTerm={searchTerm}
@@ -142,26 +148,25 @@ const ProductList = () => {
                 onEdit={(p) => { setSelectedProduct(p); setIsFormOpen(true); }}
                 onDelete={handleDelete}
                 onClearFilters={handleClearFilters}
+                isLoading={isLoading}
                 pagination={{
                     currentPage,
-                    totalPages: 1,
+                    totalPages: Math.ceil(filteredProducts.length / pageSize) || 1,
                     pageSize,
                     onPageChange: setCurrentPage,
                     onPageSizeChange: setPageSize,
                     totalEntries: filteredProducts.length,
-                    startEntry: filteredProducts.length > 0 ? 1 : 0,
-                    endEntry: filteredProducts.length
+                    startEntry: filteredProducts.length > 0 ? (currentPage - 1) * pageSize + 1 : 0,
+                    endEntry: Math.min(currentPage * pageSize, filteredProducts.length)
                 }}
             />
 
-            {/* Detail Modal */}
             <ProductDetailModal
                 isOpen={isDetailModalOpen}
                 onClose={() => setIsDetailModalOpen(false)}
                 product={selectedProduct}
             />
 
-            {/* Form Modal (Add/Edit) */}
             <Modal
                 isOpen={isFormOpen}
                 onClose={() => setIsFormOpen(false)}
@@ -171,7 +176,10 @@ const ProductList = () => {
                 <div className="max-h-[80vh] overflow-y-auto px-1 custom-scrollbar">
                     <ProductForm
                         product={selectedProduct}
-                        onSuccess={() => setIsFormOpen(false)}
+                        onSuccess={() => {
+                            setIsFormOpen(false);
+                            fetchProducts();
+                        }}
                     />
                 </div>
             </Modal>

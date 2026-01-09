@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Plus, List as ListIcon, LayoutGrid, Filter, Download, History, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { cn } from '../../lib/utils';
 
-// Components
 import Modal from '../../components/ui/Modal';
 import VisitManager from './VisitManager';
 import EmptyState from '../../components/ui/EmptyState';
@@ -12,54 +11,132 @@ import VisitTable from './components/VisitTable';
 import VisitGrid from './components/VisitGrid';
 import VisitDetailModal from './components/VisitDetailModal';
 
-// Mock Data
 import { MOCK_VISITS } from './mockData';
+import { visitAPI } from '../../services/api';
 
-/**
- * VisitList - Field visit tracking and reporting
- * Orchestrates specialized components for field interaction history.
- * 
- * @component
- */
 const VisitList = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const filterId = searchParams.get('employeeId');
     const filterScope = searchParams.get('scope');
 
     const [searchTerm, setSearchTerm] = useState('');
-    const [viewMode, setViewMode] = useState('list'); // 'list' or 'grid'
+    const [viewMode, setViewMode] = useState('list');
     const [isVisitModalOpen, setIsVisitModalOpen] = useState(false);
     const [selectedVisit, setSelectedVisit] = useState(null);
+    const [visits, setVisits] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
 
-    const filteredVisits = MOCK_VISITS.filter(visit => {
-        // 1. Text Search
-        const matchesSearch =
-            visit.visitBy.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            visit.tehsil.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            visit.id.toLowerCase().includes(searchTerm.toLowerCase());
+    useEffect(() => {
+        fetchVisits();
+    }, [filterId]);
 
-        // 2. Employee Context Filter
-        let matchesContext = true;
-        if (filterId) {
-            if (filterScope === 'team') {
-                // Team logic matches creator or mock team members
-                matchesContext = visit.officerId === filterId || ['SO101', 'SO102', 'SO103'].includes(visit.officerId);
+    const fetchVisits = async () => {
+        try {
+            setIsLoading(true);
+
+            if (filterId) {
+                const response = await visitAPI.getByEntityId(filterId);
+                const visitsData = response?.data || response?.visits || (Array.isArray(response) ? response : []);
+                const mappedVisits = mapVisitsData(visitsData);
+                setVisits(mappedVisits);
+                console.log("✅ Visits by entity loaded:", mappedVisits.length);
             } else {
-                matchesContext = visit.officerId === filterId;
+                const response = await visitAPI.getFarmerVisitCount();
+                const visitsData = response?.data || response?.visits || (Array.isArray(response) ? response : []);
+                const mappedVisits = mapVisitsData(visitsData);
+                
+                if (mappedVisits.length > 0) {
+                    setVisits(mappedVisits);
+                    console.log("✅ All visits loaded:", mappedVisits.length);
+                } else {
+                    setVisits(MOCK_VISITS);
+                    console.log("ℹ️ Using mock visits data");
+                }
             }
+        } catch (error) {
+            console.error("❌ Failed to fetch visits:", error);
+            setVisits(MOCK_VISITS);
+        } finally {
+            setIsLoading(false);
         }
+    };
 
-        return matchesSearch && matchesContext;
-    });
+    const mapVisitsData = (data) => {
+        if (!Array.isArray(data)) return [];
+        return data.map(v => ({
+            id: v._id || v.id,
+            date: v.date || (v.createdAt ? new Date(v.createdAt).toISOString().split('T')[0] : ''),
+            visitBy: v.salesOfficerId?.name || v.salesOfficerName || 'Unknown',
+            officerId: v.salesOfficerId?._id || v.salesOfficerId || '',
+            farmerIds: v.farmerIds || [],
+            farmersCount: v.farmerIds?.length || 0,
+            tehsil: v.location || '',
+            location: v.location || '',
+            startTime: v.startTime || '',
+            endTime: v.endTime || '',
+            status: v.endTime ? 'Completed' : 'In Progress',
+            duration: calculateDuration(v.startTime, v.endTime),
+            createdAt: v.createdAt,
+            ...v
+        }));
+    };
+
+    const calculateDuration = (start, end) => {
+        if (!start || !end) return 'Ongoing';
+        try {
+            const [sh, sm] = start.split(':').map(Number);
+            const [eh, em] = end.split(':').map(Number);
+            const diffMins = (eh * 60 + em) - (sh * 60 + sm);
+            if (diffMins < 60) return `${diffMins} mins`;
+            return `${Math.floor(diffMins / 60)}h ${diffMins % 60}m`;
+        } catch {
+            return 'N/A';
+        }
+    };
+
+    const filteredVisits = useMemo(() => {
+        return visits.filter(visit => {
+            const matchesSearch =
+                (visit.visitBy || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (visit.tehsil || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (visit.id || '').toLowerCase().includes(searchTerm.toLowerCase());
+
+            let matchesContext = true;
+            if (filterId && !searchParams.get('employeeId')) {
+                if (filterScope === 'team') {
+                    matchesContext = visit.officerId === filterId || ['SO101', 'SO102', 'SO103'].includes(visit.officerId);
+                } else {
+                    matchesContext = visit.officerId === filterId;
+                }
+            }
+
+            return matchesSearch && matchesContext;
+        });
+    }, [visits, searchTerm, filterId, filterScope]);
 
     const handleClearFilters = () => {
         setSearchTerm('');
         setSearchParams({});
     };
 
+    const handleVisitCreated = () => {
+        setIsVisitModalOpen(false);
+        fetchVisits();
+    };
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center h-[60vh]">
+                <div className="text-center">
+                    <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-primary mx-auto"></div>
+                    <p className="mt-4 text-lg font-medium text-foreground">Loading Visits...</p>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 space-y-6">
-            {/* Header Section */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-black tracking-tight text-foreground">Visit History</h1>
@@ -85,10 +162,8 @@ const VisitList = () => {
                 </div>
             )}
 
-            {/* Statistics Row Component */}
-            <VisitStats visits={MOCK_VISITS} />
+            <VisitStats visits={visits} />
 
-            {/* Filters & Actions Bar */}
             <div className="bg-card border border-border rounded-2xl p-4 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
                 <div className="relative w-full md:w-96 group">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground/50 group-focus-within:text-primary transition-colors" size={18} />
@@ -133,7 +208,6 @@ const VisitList = () => {
                 </div>
             </div>
 
-            {/* Content Section (List or Grid) */}
             {viewMode === 'list' ? (
                 <VisitTable visits={filteredVisits} onSelectVisit={setSelectedVisit} />
             ) : (
@@ -148,17 +222,15 @@ const VisitList = () => {
                 />
             )}
 
-            {/* Visit Manager Modal (Using Existing Component) */}
             <Modal
                 isOpen={isVisitModalOpen}
                 onClose={() => setIsVisitModalOpen(false)}
                 title="Field Visit Manager"
                 maxWidth="max-w-7xl"
             >
-                <VisitManager isModal={true} onClose={() => setIsVisitModalOpen(false)} />
+                <VisitManager isModal={true} onClose={handleVisitCreated} />
             </Modal>
 
-            {/* Visit Details Modal Component */}
             <VisitDetailModal
                 isOpen={!!selectedVisit}
                 onClose={() => setSelectedVisit(null)}

@@ -1,25 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldPlus, UserPlus, Users } from 'lucide-react';
-
-// Components
+import { ShieldPlus, UserPlus } from 'lucide-react';
 import PageHeader from '../../components/ui/PageHeader';
 import EmployeeStats from './components/EmployeeStats';
 import EmployeeTable from './components/EmployeeTable';
 import EmployeeModals from './components/EmployeeModals';
-
-// Mock Data
 import { MOCK_EMPLOYEES } from './mockData';
+import { salesOfficerAPI } from '../../services/api';
 
-/**
- * EmployeeList - Displays and manages a list of employees for a specific role
- * Orchestrates sub-components for role-based workforce management.
- * 
- * @component
- * @param {Object} props
- * @param {string} props.role - The role to filter/display (e.g., 'Sales Officer', 'Area Manager')
- */
 const EmployeeList = ({ role }) => {
+    const [employees, setEmployees] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isModalsOpen, setIsModalsOpen] = useState(false);
     const [formMode, setFormMode] = useState('full');
     const [searchTerm, setSearchTerm] = useState('');
@@ -27,60 +18,89 @@ const EmployeeList = ({ role }) => {
     const [selectedStatus, setSelectedStatus] = useState('All');
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(50);
+    const [editingEmployee, setEditingEmployee] = useState(null);
     const navigate = useNavigate();
 
-    // Role-specific filtering
+    useEffect(() => {
+        loadEmployees();
+    }, [role]);
+
+    const loadEmployees = () => {
+        setIsLoading(true);
+        setTimeout(() => {
+            setEmployees(MOCK_EMPLOYEES);
+            console.log("ℹ️ Loaded mock employees (getAll API not available)");
+            setIsLoading(false);
+        }, 500);
+    };
+
     const roleBasedEmployees = useMemo(() => {
-        if (!role) return MOCK_EMPLOYEES;
-        // If role is 'Manager', show all employees EXCEPT Sales Officer and Area Manager
+        if (!role) return employees;
         if (role === 'Manager') {
-            return MOCK_EMPLOYEES.filter(emp =>
+            return employees.filter(emp =>
                 emp.designation !== 'Sales Officer' &&
                 emp.designation !== 'Area Manager'
             );
         }
-        return MOCK_EMPLOYEES.filter(emp => emp.designation === role);
-    }, [role]);
+        if (role === 'Godown Managers') {
+            return employees.filter(emp => emp.designation === 'Godown Manager');
+        }
+        return employees.filter(emp => emp.designation === role);
+    }, [role, employees]);
 
-    // Unique designations for filter
     const designationOptions = useMemo(() => {
         if (role !== 'Manager') return [];
         const designations = new Set(roleBasedEmployees.map(e => e.designation));
         return ['All', ...Array.from(designations)];
     }, [role, roleBasedEmployees]);
 
-    // Search and Filter logic
     const filteredEmployees = useMemo(() => {
         return roleBasedEmployees.filter(emp => {
             const matchesSearch = (
-                emp.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                emp.mobile.includes(searchTerm.toLowerCase()) ||
-                emp.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                emp.designation.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                (emp.reportingManager && emp.reportingManager.toLowerCase().includes(searchTerm.toLowerCase())) ||
-                (emp.territory && emp.territory.toLowerCase().includes(searchTerm.toLowerCase()))
+                (emp.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (emp.mobile || '').includes(searchTerm.toLowerCase()) ||
+                (emp.email || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (emp.designation || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (emp.reportingManager || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+                (emp.territory || '').toLowerCase().includes(searchTerm.toLowerCase())
             );
-
             const matchesDesignation = selectedDesignation === 'All' || emp.designation === selectedDesignation;
             const matchesStatus = selectedStatus === 'All' || emp.status === selectedStatus;
-
             return matchesSearch && matchesDesignation && matchesStatus;
         });
     }, [searchTerm, selectedDesignation, selectedStatus, roleBasedEmployees]);
 
-    const handleOpenForm = (mode) => {
+    const handleOpenForm = (mode, employee = null) => {
         setFormMode(mode);
+        setEditingEmployee(employee);
         setIsModalsOpen(true);
     };
 
     const handleViewDashboard = (id) => navigate(`/employee/profile/${id}`);
+
     const handleEdit = (employee) => {
-        console.log('Editing employee:', employee);
-        handleOpenForm('full');
+        handleOpenForm('full', employee);
     };
-    const handleDelete = (id) => {
-        if (window.confirm('Delete this employee record?')) {
-            console.log('Deleting employee ID:', id);
+
+    const handleDelete = async (id) => {
+        alert('Delete API not available from backend');
+    };
+
+    const handleFormSubmit = async (formData) => {
+        try {
+            if (editingEmployee) {
+                await salesOfficerAPI.updateProfile(formData);
+                console.log("✅ Employee updated");
+            } else {
+                await salesOfficerAPI.register(formData);
+                console.log("✅ Employee registered");
+            }
+            setIsModalsOpen(false);
+            setEditingEmployee(null);
+            loadEmployees();
+        } catch (error) {
+            console.error("❌ Failed to save employee:", error);
+            alert("Failed to save employee: " + (error.response?.data?.message || error.message));
         }
     };
 
@@ -88,7 +108,7 @@ const EmployeeList = ({ role }) => {
         <div className="animate-in fade-in slide-in-from-bottom-4 duration-500 pb-8 space-y-8">
             <PageHeader
                 title={`${role} Management`}
-                description={`Comprehensive directory and status tracking for all ${role.toLowerCase()}s.`}
+                description={`Comprehensive directory and status tracking for all ${(role || '').toLowerCase()}s.`}
                 actions={[
                     {
                         icon: ShieldPlus,
@@ -105,10 +125,8 @@ const EmployeeList = ({ role }) => {
                 ]}
             />
 
-            {/* Metrics Row */}
             <EmployeeStats role={role} employees={roleBasedEmployees} />
 
-            {/* Main Data Table */}
             <EmployeeTable
                 employees={filteredEmployees}
                 role={role}
@@ -126,17 +144,18 @@ const EmployeeList = ({ role }) => {
                 designationOptions={designationOptions}
                 selectedStatus={selectedStatus}
                 onStatusChange={setSelectedStatus}
+                isLoading={isLoading}
             />
 
-            {/* Form Modals */}
             <EmployeeModals
                 isOpen={isModalsOpen}
-                onClose={() => setIsModalsOpen(false)}
+                onClose={() => { setIsModalsOpen(false); setEditingEmployee(null); }}
                 formMode={formMode}
                 role={role}
-                onSubmit={() => setIsModalsOpen(false)}
+                employee={editingEmployee}
+                onSubmit={handleFormSubmit}
             />
-        </div >
+        </div>
     );
 };
 

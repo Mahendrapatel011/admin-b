@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+    :root {
+        --background: 140 30% 98%;
+        --foreground: 140 40% 10%;
+
+        --card: 0 0% 100%;
+        --card-foreground: 140 40% 10%;
+
+        --popover: 0 0% 100%;
+        --popover-foreground: 140 40% 10%;
+
+        --primary: 142 76% 36%;
+        --primary-foreground: 140 30% 98%;
+
+        --secondary: 140 20% 90%;
+        --secondary-foreground: 140 40% 20%;
+
+        --muted: 140 20% 94%;
+        --muted-foreground: 140 10% 40%;
+
+        --accent: 142 76% 90%;
+        --accent-foreground: 142 76% 20%;
+
+        --destructive: 0 84% 60%;
+        --destructive-foreground: 0 0% 98%;
+
+        --border: 140 20% 90%;
+        --input: 140 20% 90%;
+        --ring: 142 76% 36%;
+
+        --radius: 0.75rem;
+    }
+}
+
+@layer base {
+    * {
+        @apply border-border;
+        font-family: 'Poppins', sans-serif;
+    }
+
+    body {
+        @apply bg-[hsl(var(--background))] text-[hsl(var(--foreground))];
+        font-family: 'Poppins', sans-serif;
+        font-feature-settings: "rlig" 1, "calt" 1;
+    }
+
+    input,
+    button,
+    textarea,
+    select {
+        font-family: 'Poppins', sans-serif;
+    }
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+    display: none;
+}
+
+.scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}

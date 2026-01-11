@@ -31,6 +31,12 @@ export const useAutoCapture = (autoCapture = false) => {
             return;
         }
 
+        const geoOptions = {
+            enableHighAccuracy: true,
+            timeout: 60000,
+            maximumAge: 0
+        };
+
         navigator.geolocation.getCurrentPosition(
             (position) => {
                 setLocation({
@@ -39,13 +45,28 @@ export const useAutoCapture = (autoCapture = false) => {
                 });
                 setTimestamp(isoString);
                 setLoading(false);
+                setError(null);
             },
             (err) => {
-                setError(`Location Error: ${err.message}`);
+                let errorMessage = 'Location Error: ';
+                switch(err.code) {
+                    case err.TIMEOUT:
+                        errorMessage += 'Timeout expired. Please ensure GPS is enabled and try again.';
+                        break;
+                    case err.PERMISSION_DENIED:
+                        errorMessage += 'Permission denied. Please allow location access in browser settings.';
+                        break;
+                    case err.POSITION_UNAVAILABLE:
+                        errorMessage += 'Position unavailable. Please check your GPS settings.';
+                        break;
+                    default:
+                        errorMessage += err.message || 'Unknown error occurred';
+                }
+                setError(errorMessage);
                 setLoading(false);
-                setTimestamp(isoString); // Still set timestamp even if location fails
+                setTimestamp(isoString);
             },
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+            geoOptions
         );
     }, []);
 
@@ -94,12 +115,19 @@ const AutoLocationCapture = ({ onCapture, mode = 'full', label = 'Auto-Capture D
                     onClick={capture}
                     disabled={loading}
                     className="p-1.5 hover:bg-background rounded-lg text-primary transition-colors disabled:opacity-50"
-                    title="Refresh Location"
+                    title={loading ? "Capturing location..." : "Refresh Location"}
                     type="button"
                 >
                     <RotateCw size={14} className={loading ? "animate-spin" : ""} />
                 </button>
             </div>
+            
+            {loading && (
+                <div className="text-xs text-muted-foreground px-1 py-2 bg-blue-50 rounded-lg border border-blue-100">
+                    <p className="font-medium text-blue-700">Capturing GPS location...</p>
+                    <p className="text-[10px] mt-1 text-blue-600">This may take up to 60 seconds. Please ensure GPS is enabled and location permission is granted.</p>
+                </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
                 <div className="flex items-center gap-3 p-3 bg-background rounded-lg border border-border/50">

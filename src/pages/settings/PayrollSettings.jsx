@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Settings2, Save, Wallet, Target, TrendingUp, HandCoins } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { policyAPI } from '../../services/api';
 
 // Components
 import PolicyScopeSelection from './components/PolicyScopeSelection';
@@ -43,6 +44,33 @@ const PayrollSettings = () => {
         'Zonal Manager': { sales: '', visits: '', demos: '' }
     });
 
+    useEffect(() => {
+        const loadPolicy = async () => {
+            try {
+                const res = await policyAPI.get('payroll');
+                if (res.success && res.data && Object.keys(res.data).length > 0) {
+                    if (res.data.rules) setRules(res.data.rules);
+                    if (res.data.roleTargets) setRoleTargets(res.data.roleTargets);
+                    if (res.data.generalRules) setGeneralRules(res.data.generalRules);
+                }
+            } catch (e) {
+                console.error("Failed to load payroll policy", e);
+            }
+        };
+        loadPolicy();
+    }, []);
+
+    const handleSave = async () => {
+        try {
+            const settings = { rules, roleTargets, generalRules };
+            await policyAPI.update('payroll', settings);
+            alert("Configuration saved successfully!");
+        } catch (e) {
+            console.error("Save failed", e);
+            alert("Failed to save configuration: " + (e.response?.data?.message || e.message));
+        }
+    };
+
     const activeRules = rules[activeTab] || [];
     const activeCatData = categories.find(c => c.id === activeTab);
 
@@ -80,6 +108,7 @@ const PayrollSettings = () => {
                     <p className="text-muted-foreground font-medium">Configure salary structures, incentive slabs and attendance policies.</p>
                 </div>
                 <button
+                    onClick={handleSave}
                     className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-8 py-3.5 rounded-2xl text-sm font-black transition-all shadow-xl shadow-primary/20 hover:scale-105 active:scale-95"
                 >
                     <Save size={20} />

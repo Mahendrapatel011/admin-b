@@ -1,4 +1,8 @@
-import { Layers, LayoutGrid, Box, FileSpreadsheet, CheckCircle2, XCircle, Clock, AlertTriangle } from 'lucide-react';
+import {
+    Layers, LayoutGrid, Box, FileSpreadsheet,
+    CheckCircle2, XCircle, Clock, AlertTriangle,
+    Sprout, Bug, ShieldAlert, Flower2, FlaskConical
+} from 'lucide-react';
 
 export const META_CONFIGS = {
     category: {
@@ -39,6 +43,56 @@ export const META_CONFIGS = {
             { label: 'Active Schemas', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
             { label: 'Pending', value: '0', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
             { label: 'Legacy', value: '0', icon: Box, color: 'text-muted-foreground', bg: 'bg-muted/50' },
+        ]
+    },
+    crop: {
+        title: 'Master Crops',
+        icon: Sprout,
+        stats: [
+            { label: 'Total Crops', value: '0', icon: Sprout, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Active', value: '0', icon: CheckCircle2, color: 'text-blue-600', bg: 'bg-blue-50' },
+            { label: 'Inactive', value: '0', icon: XCircle, color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'Recently Added', value: '0', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
+        ]
+    },
+    insect: {
+        title: 'Master Insects',
+        icon: Bug,
+        stats: [
+            { label: 'Total Insects', value: '0', icon: Bug, color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'Active', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Critical', value: '0', icon: AlertTriangle, color: 'text-amber-600', bg: 'bg-amber-50' },
+            { label: 'Recently Added', value: '0', icon: Clock, color: 'text-blue-600', bg: 'bg-blue-50' },
+        ]
+    },
+    fungus: {
+        title: 'Master Fungus',
+        icon: ShieldAlert,
+        stats: [
+            { label: 'Total Fungus', value: '0', icon: ShieldAlert, color: 'text-orange-600', bg: 'bg-orange-50' },
+            { label: 'Active', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Inactive', value: '0', icon: XCircle, color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'Recently Added', value: '0', icon: Clock, color: 'text-blue-600', bg: 'bg-blue-50' },
+        ]
+    },
+    weed: {
+        title: 'Master Weeds',
+        icon: Flower2,
+        stats: [
+            { label: 'Total Weeds', value: '0', icon: Flower2, color: 'text-amber-600', bg: 'bg-amber-50' },
+            { label: 'Active', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Inactive', value: '0', icon: XCircle, color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'Recently Added', value: '0', icon: Clock, color: 'text-blue-600', bg: 'bg-blue-50' },
+        ]
+    },
+    technical: {
+        title: 'Master Technicals',
+        icon: FlaskConical,
+        stats: [
+            { label: 'Total Technicals', value: '0', icon: FlaskConical, color: 'text-indigo-600', bg: 'bg-indigo-50' },
+            { label: 'Active', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Recently Added', value: '0', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
+            { label: 'Commonly Used', value: '0', icon: Layers, color: 'text-blue-600', bg: 'bg-blue-50' },
         ]
     }
 };

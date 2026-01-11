@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { cn } from '../../lib/utils';
-import React, { useState } from 'react';
+import { godownAPI, salesOfficerAPI } from '../../services/api';
+import React, { useState, useEffect } from 'react';
 import {
     Warehouse, Plus, Search, Filter,
     MapPin, User, Package, MoreVertical,
@@ -12,45 +13,16 @@ import ActionButton from '../../components/ui/ActionButton';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
 import SearchableSelect from '../../components/ui/SearchableSelect';
+import Loader from '../../components/ui/Loader'; // Assuming you have a Loader component
 
 const GodownList = () => {
     const navigate = useNavigate();
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
+    const [isLoading, setIsLoading] = useState(true);
 
-    // Mock Data for Godown Managers (Employees)
-    const MOCK_MANAGERS = [
-        { id: 'emp1', name: 'Rajesh Kumar', role: 'Godown Manager', mobile: '9876543210' },
-        { id: 'emp2', name: 'Suresh Singh', role: 'Godown Manager', mobile: '9876543211' },
-        { id: 'emp3', name: 'Amit Patel', role: 'Godown Manager', mobile: '9876543212' },
-        { id: 'emp4', name: 'Vijay Verma', role: 'Senior Godown Manager', mobile: '9876543213' },
-    ];
-
-    // Mock Data for Godowns
-    const [godowns, setGodowns] = useState([
-        {
-            id: 1,
-            name: 'Central Warehouse A',
-            manager: 'Rajesh Kumar',
-            managerId: 'emp1',
-            address: 'Plot No. 45, Industrial Area, Indore, MP',
-            capacity: '5000 Tons',
-            stockCount: 1250,
-            status: 'Active',
-            type: 'Main'
-        },
-        {
-            id: 2,
-            name: 'Regional Godown - Dewas',
-            manager: 'Suresh Singh',
-            managerId: 'emp2',
-            address: 'Agra-Bombay Road, Dewas, MP',
-            capacity: '2000 Tons',
-            stockCount: 850,
-            status: 'Active',
-            type: 'Sub'
-        }
-    ]);
+    const [godowns, setGodowns] = useState([]);
+    const [managers, setManagers] = useState([]);
 
     const [formData, setFormData] = useState({
         name: '',
@@ -59,30 +31,55 @@ const GodownList = () => {
         type: 'Sub'
     });
 
-    const handleAddGodown = () => {
-        const selectedManager = MOCK_MANAGERS.find(m => m.id === formData.managerId);
-        const newGodown = {
-            id: godowns.length + 1,
-            name: formData.name,
-            manager: selectedManager ? selectedManager.name : 'Unassigned',
-            managerId: formData.managerId,
-            address: formData.address,
-            capacity: 'N/A', // Default or add field if needed
-            stockCount: 0,
-            status: 'Active',
-            type: formData.type
-        };
+    useEffect(() => {
+        loadData();
+    }, []);
 
-        setGodowns([...godowns, newGodown]);
-        setFormData({ name: '', managerId: '', address: '', type: 'Sub' });
-        setIsAddModalOpen(false);
+    const loadData = async () => {
+        try {
+            setIsLoading(true);
+            const [godownsRes, managersRes] = await Promise.all([
+                godownAPI.getAll(),
+                salesOfficerAPI.getAll()
+            ]);
+
+            if (godownsRes.success) {
+                setGodowns(godownsRes.data || []);
+            }
+            if (managersRes.success) {
+                // Filter only relevant roles if needed, for now all SalesOfficers can be managers
+                setManagers(managersRes.response || []);
+            }
+        } catch (error) {
+            console.error("Failed to load data:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleAddGodown = async () => {
+        try {
+            const result = await godownAPI.create(formData);
+            if (result.success) {
+                // Refresh list or add to state
+                setGodowns([result.data, ...godowns]);
+                setFormData({ name: '', managerId: '', address: '', type: 'Sub' });
+                setIsAddModalOpen(false);
+            }
+        } catch (error) {
+            console.error("Failed to create godown:", error);
+        }
     };
 
     const filteredGodowns = godowns.filter(g =>
-        g.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        g.manager.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        g.address.toLowerCase().includes(searchQuery.toLowerCase())
+        g.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (g.managerName || g.manager || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (g.address || '').toLowerCase().includes(searchQuery.toLowerCase())
     );
+
+    if (isLoading) {
+        return <Loader />;
+    }
 
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -119,7 +116,7 @@ const GodownList = () => {
                         </div>
                         <div>
                             <p className="text-sm font-medium text-blue-600">Total Stock Items</p>
-                            <h3 className="text-2xl font-bold text-blue-700">{godowns.reduce((acc, curr) => acc + curr.stockCount, 0)}</h3>
+                            <h3 className="text-2xl font-bold text-blue-700">{godowns.reduce((acc, curr) => acc + (curr.stockCount || 0), 0)}</h3>
                         </div>
                     </div>
                 </Card>
@@ -177,14 +174,15 @@ const GodownList = () => {
                         <tbody className="divide-y divide-border">
                             {filteredGodowns.length > 0 ? (
                                 filteredGodowns.map((godown, index) => (
-                                    <tr key={godown.id} className="hover:bg-muted/5 transition-colors group">
+                                    <tr key={godown._id || godown.id} className="hover:bg-muted/5 transition-colors group">
                                         <td className="px-6 py-4 text-sm font-bold text-muted-foreground">
                                             {(index + 1).toString().padStart(2, '0')}
+
                                         </td>
                                         <td className="px-6 py-4">
                                             <div
                                                 className="flex items-center gap-3 cursor-pointer group-hover:opacity-80 transition-opacity"
-                                                onClick={() => navigate(`/godown/${godown.id}`)}
+                                                onClick={() => navigate(`/godown/${godown._id || godown.id}`)}
                                             >
                                                 <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-white transition-colors">
                                                     <Warehouse size={16} />
@@ -205,10 +203,10 @@ const GodownList = () => {
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-2">
                                                 <div className="w-6 h-6 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 text-xs font-bold">
-                                                    {godown.manager.charAt(0)}
+                                                    {(godown.managerName || godown.manager || '?').charAt(0)}
                                                 </div>
                                                 <div className="flex flex-col">
-                                                    <span className="text-sm font-semibold">{godown.manager}</span>
+                                                    <span className="text-sm font-semibold">{godown.managerName || godown.manager || 'Unassigned'}</span>
                                                 </div>
                                             </div>
                                         </td>
@@ -305,12 +303,12 @@ const GodownList = () => {
                         <SearchableSelect
                             label="Assigned Manager"
                             placeholder="Select Godown Manager"
-                            options={MOCK_MANAGERS.map(m => `${m.name} (${m.role})`)}
-                            value={MOCK_MANAGERS.find(m => m.id === formData.managerId) ? `${MOCK_MANAGERS.find(m => m.id === formData.managerId).name} (${MOCK_MANAGERS.find(m => m.id === formData.managerId).role})` : ''}
+                            options={managers.map(m => `${m.name} (${m.designation || 'Staff'})`)}
+                            value={managers.find(m => m._id === formData.managerId) ? `${managers.find(m => m._id === formData.managerId).name} (${managers.find(m => m._id === formData.managerId).designation || 'Staff'})` : ''}
                             onChange={(e) => {
                                 const selectedLabel = e.target.value;
-                                const manager = MOCK_MANAGERS.find(m => `${m.name} (${m.role})` === selectedLabel);
-                                setFormData({ ...formData, managerId: manager ? manager.id : '' });
+                                const manager = managers.find(m => `${m.name} (${m.designation || 'Staff'})` === selectedLabel);
+                                setFormData({ ...formData, managerId: manager ? manager._id : '' });
                             }}
                         />
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { User, Smartphone, Mail, Briefcase, MapPin, CreditCard, Building, Info, ChevronDown, Users, Globe, Phone } from 'lucide-react';
 import { cn } from '../../../lib/utils';
 import MultiSelect from '../../ui/MultiSelect';
@@ -7,7 +7,8 @@ import PersonalDetails from '../../shared/PersonalDetails';
 import LocationSelector from '../../shared/LocationSelector';
 import BankDetails from '../../shared/BankDetails';
 import IdentityDetails from '../../shared/IdentityDetails';
-import { employeeAPI } from '../../../services/api';
+import { employeeAPI, designationAPI } from '../../../services/api';
+import { useLocationContext } from '../../../context/LocationContext';
 
 const Select = ({ label, icon: Icon, required, options = [], error, ...props }) => (
     <div className="space-y-1.5">
@@ -37,7 +38,6 @@ const Select = ({ label, icon: Icon, required, options = [], error, ...props }) 
     </div>
 );
 
-// eslint-disable-next-line no-unused-vars
 const Section = ({ title, icon: Icon, children, className }) => (
     <div className={cn("space-y-4 pt-4 border-t border-border mt-6 first:mt-0 first:border-0 first:pt-0", className)}>
         <div className="flex items-center gap-2 mb-4">
@@ -50,52 +50,11 @@ const Section = ({ title, icon: Icon, children, className }) => (
     </div>
 );
 
-
-
-const DESIGNATIONS = [
-    { name: 'SR. GM', level: 1 },
-    { name: 'GM Sir', level: 2 },
-    { name: 'SR. AGM Sir', level: 3 },
-    { name: 'AGM Sir', level: 4 },
-    { name: 'Sr. RSM', level: 5 },
-    { name: 'RSM', level: 6 },
-    { name: 'SR. SDM', level: 7 },
-    { name: 'SDM', level: 8 },
-    { name: 'SR. DDSM', level: 9 },
-    { name: 'DDSM', level: 10 },
-    { name: 'SR. DBM', level: 11 },
-    { name: 'DBM', level: 12 },
-    { name: 'SR. BM', level: 13 },
-    { name: 'BM', level: 14 },
-    { name: 'SR. ABM', level: 15 },
-    { name: 'ABM', level: 16 },
-    { name: 'SR. ASM', level: 17 },
-    { name: 'ASM', level: 18 },
-    { name: 'AM', level: 19 },
-    { name: 'SO', level: 20 },
-];
-
-/**
- * EmployeeForm - Registration form for internal staff
- * 
- * Supports two modes:
- * 1. 'full': Complete profile with Identity, Bank, and Hierarchy details
- * 2. 'simplified': Reduced set of fields for quick entry (if needed)
- * 
- * Features:
- * - Role-based configuration
- * - Work area assignment (not yet fully implemented in UI but supported in data structure)
- * - Auto-generated credentials display
- * 
- * @component
- * @param {Object} props
- * @param {'full'|'simplified'} [props.mode='full'] - Form display mode
- * @param {string} [props.role] - Pre-selected designation/role
- * @param {Function} props.onSubmit - Submission handler
- * @param {Object} [props.initialData] - Data for editing
- * @returns {JSX.Element} EmployeeForm component
- */
 const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
+    const { recordLocationUsage } = useLocationContext();
+    const [designations, setDesignations] = useState([]);
+    const [isLoadingDesignations, setIsLoadingDesignations] = useState(true);
+
     const [formData, setFormData] = useState(initialData || {
         name: '',
         fatherName: '',
@@ -114,7 +73,6 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
         bankAccountNumber: '',
         ifscCode: '',
         upiId: '',
-        // Work Area & Hierarchy
         reportingManager: '',
         operatingState: '',
         operatingDistricts: [],
@@ -122,6 +80,33 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
     });
 
     const [errors, setErrors] = useState({});
+    const [isSubmitting, setIsSubmitting] = useState(false);
+
+    useEffect(() => {
+        loadDesignations();
+    }, []);
+
+    const loadDesignations = async () => {
+        console.log("🔄 Loading designations from API...");
+        setIsLoadingDesignations(true);
+        try {
+            const response = await designationAPI.getAll();
+            console.log("📦 Designation API Response:", response);
+            if (response.success) {
+                console.log(`✅ Loaded ${response.data?.length || 0} designations`);
+                setDesignations(response.data || []);
+            } else {
+                console.warn("⚠️ API returned success:false");
+                setDesignations([]);
+            }
+        } catch (error) {
+            console.error("❌ Failed to load designations:", error);
+            setDesignations([]);
+        } finally {
+            setIsLoadingDesignations(false);
+            console.log("🏁 Designation loading complete");
+        }
+    };
 
     const validateField = (name, value) => {
         let error = '';
@@ -184,6 +169,11 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        if (isSubmitting) {
+            console.log("⚠️ Form already submitting, ignoring duplicate request");
+            return;
+        }
+
         const newErrors = {};
         Object.keys(formData).forEach(key => {
             const error = validateField(key, formData[key]);
@@ -197,48 +187,70 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
             return;
         }
 
-        // API Integration for Sales Officer Registration
-        if (role === 'Sales Officer' || formData.designation === 'Sales Officer') {
-            try {
-                const apiFormData = new FormData();
-                apiFormData.append('name', formData.name);
-                apiFormData.append('designation', 'Sales Officer');
-                apiFormData.append('mobileNo', formData.mobile);
-                apiFormData.append('whatsappNo', formData.whatsapp);
-                apiFormData.append('mailld', formData.email);
-                apiFormData.append('gender', formData.gender || 'Male');
+        setIsSubmitting(true);
 
-                // Location Object
-                const locationData = {
-                    pincode: formData.pincode,
-                    state: formData.state,
-                    district: formData.district,
-                    tehsil: formData.tehsil,
-                    address: formData.address
-                };
-                apiFormData.append('location', JSON.stringify(locationData));
+        try {
+            const apiFormData = new FormData();
+            apiFormData.append('name', formData.name);
+            apiFormData.append('designation', formData.designation || role || 'Sales Officer');
+            apiFormData.append('mobileNo', formData.mobile);
+            apiFormData.append('whatsappNo', formData.whatsapp);
+            apiFormData.append('mailId', formData.email);
+            apiFormData.append('gender', formData.gender || 'Male');
 
-                apiFormData.append('adharNo', formData.aadharNumber);
-                apiFormData.append('panNo', formData.panNumber);
-                apiFormData.append('accountNo', formData.bankAccountNumber);
-                apiFormData.append('ifscCode', formData.ifscCode);
-                apiFormData.append('upild', formData.upiId);
+            const locationData = {
+                pincode: formData.pincode,
+                state: formData.state,
+                district: formData.district,
+                tehsil: formData.tehsil,
+                address: formData.address
+            };
+            apiFormData.append('location', JSON.stringify(locationData));
 
-                if (formData.imageFile) {
-                    apiFormData.append('image', formData.imageFile);
-                }
+            apiFormData.append('adharNo', formData.aadharNumber);
+            apiFormData.append('panNo', formData.panNumber);
+            apiFormData.append('accountNo', formData.bankAccountNumber);
+            apiFormData.append('ifscCode', formData.ifscCode);
+            apiFormData.append('upild', formData.upiId);
 
-                console.log('Submitting Sales Officer Registration...');
-                await employeeAPI.registerSalesOfficer(apiFormData);
-                alert('Sales Officer Registered Successfully!');
-                onSubmit(formData); // Close modal or redirect
-            } catch (error) {
-                console.error('Registration Failed:', error);
-                alert('Failed to register Sales Officer. Please check console.');
+            if (formData.imageFile) {
+                apiFormData.append('image', formData.imageFile);
             }
-        } else {
-            // Default behavior for other roles (Mock or Future Impl)
-            onSubmit(formData);
+
+            recordLocationUsage({
+                state: formData.state,
+                district: formData.district,
+                tehsil: formData.tehsil,
+                cityVillage: formData.cityVillage,
+                pincode: formData.pincode
+            });
+
+            console.log('Submitting Employee Registration...', formData.designation);
+            const response = await employeeAPI.registerSalesOfficer(apiFormData);
+            console.log('✅ Registration Success:', response);
+            alert('Employee Registered Successfully!');
+
+            if (onSubmit) onSubmit(formData);
+
+            setTimeout(() => window.location.reload(), 500);
+        } catch (error) {
+            console.error('❌ Registration Failed:', error);
+            console.error('Error Response:', error.response?.data);
+
+            let errorMessage = 'An error occurred';
+
+            if (error.response?.status === 409) {
+                errorMessage = 'Employee with this Email or Mobile Number already exists!';
+            } else if (error.response?.status === 400) {
+                errorMessage = error.response?.data?.message || 'Invalid data. Please check all fields.';
+            } else if (error.response?.data?.message) {
+                errorMessage = error.response.data.message;
+            } else if (error.message) {
+                errorMessage = error.message;
+            }
+
+            alert('Registration Failed: ' + errorMessage);
+            setIsSubmitting(false);
         }
     };
 
@@ -246,14 +258,20 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
 
     return (
         <form onSubmit={handleSubmit} className="space-y-6">
-            <PersonalDetails
-                formData={formData}
-                setFormData={setFormData}
-                errors={errors}
-                userType="employee"
-                required={true}
-                designationOptions={DESIGNATIONS.map(d => d.name)}
-            />
+            {isLoadingDesignations ? (
+                <div className="text-center py-4">
+                    <p className="text-muted-foreground">Loading designations...</p>
+                </div>
+            ) : (
+                <PersonalDetails
+                    formData={formData}
+                    setFormData={setFormData}
+                    errors={errors}
+                    userType="employee"
+                    required={true}
+                    designationOptions={designations.map(d => d.name)}
+                />
+            )}
 
 
             {!isSimplified && (
@@ -322,9 +340,10 @@ const EmployeeForm = ({ mode = 'full', role, onSubmit, initialData }) => {
                     </button>
                     <button
                         type="submit"
-                        className="px-8 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 active:scale-[0.98]"
+                        disabled={isSubmitting}
+                        className={`px-8 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 active:scale-[0.98] ${isSubmitting ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
-                        {initialData ? 'Update Profile' : 'Create Profile'}
+                        {isSubmitting ? 'Registering...' : (initialData ? 'Update Profile' : 'Create Profile')}
                     </button>
                 </div>
             </div>

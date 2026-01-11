@@ -69,8 +69,12 @@ const FarmerListModals = ({
             >
                 <AddFarmerForm
                     onCancel={() => setIsAddModalOpen(false)}
-                    onSubmit={handleAddFarmer}
-                    isSubmitting={isSubmitting}
+                    onSubmit={async () => {
+                        setIsAddModalOpen(false);
+                        if (onFarmerAdded) {
+                            await onFarmerAdded();
+                        }
+                    }}
                 />
             </Modal>
 

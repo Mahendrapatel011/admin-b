@@ -166,7 +166,9 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                     startTime: startTimeStr,
                     location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Demo',
                     crops: selectedCrops.map(c => c.name || c),
-                    products: selectedProducts.map(p => p.name || p)
+                    products: selectedProducts.map(p => p.name || p),
+                    latitude: currentLocation?.lat,
+                    longitude: currentLocation?.lng
                 };
 
                 const response = await demoAPI.create(demoPayload);
@@ -202,7 +204,9 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                 startTime: startTimeStr,
                 location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Demo',
                 crops: selectedCrops.map(c => c.name || c),
-                products: selectedProducts.map(p => p.name || p)
+                products: selectedProducts.map(p => p.name || p),
+                latitude: currentLocation?.lat,
+                longitude: currentLocation?.lng
             };
 
             const response = await demoAPI.create(demoPayload);
@@ -289,8 +293,8 @@ const DemoManager = ({ isModal = false, onClose = () => { } }) => {
                             <Play size={24} fill="currentColor" /> Start New Demo
                         </button>
                     ) : (
-                        <button 
-                            onClick={handleEndDemo} 
+                        <button
+                            onClick={handleEndDemo}
                             disabled={isSubmitting}
                             className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95 disabled:opacity-50"
                         >

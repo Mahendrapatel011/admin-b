@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Plus, Search, Database } from 'lucide-react';
 
 // Components
 import MasterTable from './components/MasterTable';
 import MasterModal from './components/MasterModal';
 import Pagination from '../../components/ui/Pagination';
+
+import { masterAPI } from '../../services/api';
 
 /**
  * MasterList - Generic master data management
@@ -20,6 +22,7 @@ const MasterList = ({ type = 'crop' }) => {
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(50);
     const [data, setData] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
 
     const [formData, setFormData] = useState({
         name: '',
@@ -43,42 +46,123 @@ const MasterList = ({ type = 'crop' }) => {
 
     const config = configs[type] || configs.crop;
 
-    const MOCK_OPTIONS = {
+    // Map UI type to Backend type
+    const backendType = type === 'fungas' ? 'fungus' : (type === 'weeds' ? 'weed' : type);
+
+    const [masterOptions, setMasterOptions] = useState({
         crops: [],
         fungas: [],
         weeds: [],
         insect: [],
+    });
+
+    useEffect(() => {
+        fetchData();
+        fetchOptions();
+    }, [type]);
+
+    const fetchOptions = async () => {
+        try {
+            const [crops, fungus, weeds, insects] = await Promise.all([
+                masterAPI.getAllByType('crop'),
+                masterAPI.getAllByType('fungus'),
+                masterAPI.getAllByType('weed'),
+                masterAPI.getAllByType('insect')
+            ]);
+
+            setMasterOptions({
+                crops: (crops?.data || []).map(item => item.name),
+                fungas: (fungus?.data || []).map(item => item.name),
+                weeds: (weeds?.data || []).map(item => item.name),
+                insect: (insects?.data || []).map(item => item.name)
+            });
+        } catch (error) {
+            console.error("Failed to fetch master options:", error);
+        }
     };
 
+    const fetchData = async () => {
+        try {
+            setIsLoading(true);
+            const res = await masterAPI.getAllByType(backendType);
+            if (res.success) {
+                const mappedData = (res.data || []).map(item => ({
+                    id: item._id || item.id,
+                    ...item
+                }));
+                setData(mappedData);
+            }
+        } catch (error) {
+            console.error(`Failed to fetch ${type}:`, error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
 
     const handleEdit = (item) => {
         setEditingItem(item);
-        setFormData({ ...item });
+        setFormData({
+            name: item.name || '',
+            cropDays: item.cropDays || '',
+            fungas: item.fungas || [],
+            weeds: item.weeds || [],
+            insect: item.insect || [],
+            description: item.description || '',
+            crop: item.crop || [],
+            warnings: item.warnings || '',
+            image: item.image || null
+        });
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id) => {
+    const handleDelete = async (id) => {
         if (window.confirm('Are you sure you want to delete this record?')) {
-            setData(data.filter(item => item.id !== id));
+            try {
+                await masterAPI.delete(id);
+                setData(prev => prev.filter(item => item.id !== id));
+            } catch (error) {
+                console.error("Delete failed:", error);
+                alert("Failed to delete record");
+            }
         }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        const newItem = {
-            id: editingItem ? editingItem.id : Math.floor(e.timeStamp),
-            ...formData,
-            status: editingItem ? editingItem.status : 'Active'
-        };
+        try {
+            const formDataToSend = new FormData();
 
-        if (editingItem) {
-            setData(data.map(item => item.id === editingItem.id ? newItem : item));
-        } else {
-            setData([...data, newItem]);
+            // Append all fields from formData state
+            Object.keys(formData).forEach(key => {
+                const value = formData[key];
+                if (key === 'image' && value instanceof File) {
+                    formDataToSend.append('image', value);
+                } else if (Array.isArray(value)) {
+                    // Send as stringified array or multiple appends depending on backend preference
+                    // Usually simple arrays of strings work best as stringified or comma separated for multer
+                    formDataToSend.append(key, JSON.stringify(value));
+                } else if (value !== null && value !== undefined) {
+                    formDataToSend.append(key, value);
+                }
+            });
+
+            // Add status
+            formDataToSend.append('status', editingItem ? editingItem.status : 'Active');
+
+            if (editingItem) {
+                await masterAPI.update(editingItem.id, formDataToSend);
+            } else {
+                await masterAPI.create(backendType, formDataToSend);
+            }
+
+            setIsModalOpen(false);
+            setEditingItem(null);
+            resetForm();
+            fetchData();
+        } catch (error) {
+            console.error("Save failed:", error);
+            alert("Failed to save record");
         }
-        setIsModalOpen(false);
-        setEditingItem(null);
-        resetForm();
     };
 
     const resetForm = () => {
@@ -100,8 +184,8 @@ const MasterList = ({ type = 'crop' }) => {
             {/* Header Section */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-black tracking-tight text-foreground">{config.title} Management</h1>
-                    <p className="text-muted-foreground font-medium">Manage {config.title.toLowerCase()} records in your master data repository.</p>
+                    <h1 className="text-3xl font-black tracking-tight text-foreground uppercase">{config.title} Management</h1>
+                    <p className="text-muted-foreground font-medium">Manage organization-wide {config.title.toLowerCase()} configurations and master records.</p>
                 </div>
                 <button
                     onClick={() => {
@@ -112,7 +196,7 @@ const MasterList = ({ type = 'crop' }) => {
                     className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-3 rounded-2xl text-sm font-black transition-all shadow-xl shadow-primary/20 hover:scale-105 active:scale-95"
                 >
                     <Plus size={20} />
-                    Add {config.title}
+                    Add New {config.title}
                 </button>
             </div>
 
@@ -125,7 +209,7 @@ const MasterList = ({ type = 'crop' }) => {
                         <input
                             type="text"
                             placeholder={`Search by ${config.title.toLowerCase()} name...`}
-                            className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
+                            className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-2.5 text-sm font-black focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all shadow-sm"
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
                         />
@@ -133,26 +217,33 @@ const MasterList = ({ type = 'crop' }) => {
                 </div>
 
                 {/* Table Component */}
-                <MasterTable
-                    data={data}
-                    type={type}
-                    config={config}
-                    searchTerm={searchTerm}
-                    onEdit={handleEdit}
-                    onDelete={handleDelete}
-                />
+                {isLoading ? (
+                    <div className="flex-1 flex flex-col items-center justify-center p-20 space-y-4">
+                        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
+                        <p className="text-muted-foreground font-medium uppercase tracking-widest text-xs">Synchronizing {config.title} Data...</p>
+                    </div>
+                ) : (
+                    <MasterTable
+                        data={data}
+                        type={type}
+                        config={config}
+                        searchTerm={searchTerm}
+                        onEdit={handleEdit}
+                        onDelete={handleDelete}
+                    />
+                )}
 
                 {/* Pagination */}
                 <div className="border-t border-border mt-auto bg-muted/10">
                     <Pagination
                         currentPage={currentPage}
-                        totalPages={1}
+                        totalPages={Math.ceil(data.length / pageSize) || 1}
                         pageSize={pageSize}
                         onPageChange={setCurrentPage}
                         onPageSizeChange={setPageSize}
                         totalEntries={data.length}
-                        startEntry={data.length > 0 ? 1 : 0}
-                        endEntry={data.length}
+                        startEntry={data.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+                        endEntry={Math.min(currentPage * pageSize, data.length)}
                     />
                 </div>
             </div>
@@ -167,7 +258,7 @@ const MasterList = ({ type = 'crop' }) => {
                 onSubmit={handleSubmit}
                 type={type}
                 config={config}
-                MOCK_OPTIONS={MOCK_OPTIONS}
+                MOCK_OPTIONS={masterOptions}
             />
         </div>
     );

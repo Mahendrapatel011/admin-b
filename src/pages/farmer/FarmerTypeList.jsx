@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { Plus, Search, Edit2, Trash2, ChevronDown } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Search, Edit2, Trash2, ChevronDown, Award, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import Modal from '../../components/ui/Modal';
 import Pagination from '../../components/ui/Pagination';
 import EmptyState from '../../components/ui/EmptyState';
-import { Award } from 'lucide-react';
+import { farmerTypeAPI } from '../../services/api';
 
 const Input = ({ label, required, ...props }) => (
     <div className="space-y-1.5 text-left">
@@ -21,19 +21,10 @@ const Input = ({ label, required, ...props }) => (
     </div>
 );
 
-/**
- * FarmerTypeList - Configuration for farmer categories
- * 
- * Usage:
- * - Define farmer types (e.g., Regular, Silver, Gold, Platinum)
- * - Set criteria or benefits associated with each type
- * - Manage the master list of farmer classifications
- * 
- * @component
- * @returns {JSX.Element} FarmerTypeList page component
- */
 const FarmerTypeList = () => {
     const [searchTerm, setSearchTerm] = useState('');
+    const [isByBackendLoading, setIsByBackendLoading] = useState(false);
+    const [isActionLoading, setIsActionLoading] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
     const [currentPage, setCurrentPage] = useState(1);
@@ -46,8 +37,26 @@ const FarmerTypeList = () => {
 
     const [data, setData] = useState([]);
 
+    useEffect(() => {
+        fetchFarmerTypes();
+    }, []);
+
+    const fetchFarmerTypes = async () => {
+        try {
+            setIsByBackendLoading(true);
+            const res = await farmerTypeAPI.getAll();
+            if (res.success) {
+                setData(res.data || []);
+            }
+        } catch (error) {
+            console.error("Failed to fetch farmer types:", error);
+        } finally {
+            setIsByBackendLoading(false);
+        }
+    };
+
     const filteredData = data.filter(item =>
-        item.type.toLowerCase().includes(searchTerm.toLowerCase())
+        (item.type || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     const handleEdit = (item) => {
@@ -59,25 +68,51 @@ const FarmerTypeList = () => {
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id) => {
-        setData(data.filter(item => item.id !== id));
+    const handleDelete = async (id) => {
+        if (!confirm("Are you sure you want to delete this farmer type?")) return;
+        try {
+            setIsActionLoading(true);
+            const res = await farmerTypeAPI.delete(id);
+            if (res.success) {
+                setData(data.filter(item => item._id !== id));
+            }
+        } catch (error) {
+            console.error("Failed to delete farmer type:", error);
+            alert("Failed to delete farmer type");
+        } finally {
+            setIsActionLoading(false);
+        }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        const newItem = {
-            id: editingItem ? editingItem.id : Date.now(),
-            ...formData,
-        };
+        try {
+            setIsActionLoading(true);
+            const payload = {
+                type: formData.type,
+                abovePurchase: Number(formData.abovePurchase)
+            };
 
-        if (editingItem) {
-            setData(data.map(item => item.id === editingItem.id ? newItem : item));
-        } else {
-            setData([...data, newItem]);
+            if (editingItem) {
+                const res = await farmerTypeAPI.update(editingItem._id, payload);
+                if (res.success) {
+                    setData(data.map(item => item._id === editingItem._id ? res.data : item));
+                }
+            } else {
+                const res = await farmerTypeAPI.create(payload);
+                if (res.success) {
+                    setData([...data, res.data]);
+                }
+            }
+            setIsModalOpen(false);
+            setEditingItem(null);
+            setFormData({ type: '', abovePurchase: '' });
+        } catch (error) {
+            console.error("Failed to save farmer type:", error);
+            alert(error.response?.data?.message || "Failed to save farmer type");
+        } finally {
+            setIsActionLoading(false);
         }
-        setIsModalOpen(false);
-        setEditingItem(null);
-        setFormData({ type: '', abovePurchase: '' });
     };
 
     return (
@@ -125,9 +160,16 @@ const FarmerTypeList = () => {
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-border">
-                            {filteredData.length > 0 ? (
+                            {isByBackendLoading ? (
+                                <tr>
+                                    <td colSpan="4" className="px-6 py-12 text-center text-muted-foreground">
+                                        <Loader2 className="animate-spin mx-auto mb-2 text-primary" size={24} />
+                                        Loading farmer types...
+                                    </td>
+                                </tr>
+                            ) : filteredData.length > 0 ? (
                                 filteredData.map((item, idx) => (
-                                    <tr key={item.id} className="hover:bg-muted/20 transition-colors group">
+                                    <tr key={item._id} className="hover:bg-muted/20 transition-colors group">
                                         <td className="px-6 py-4 font-medium text-muted-foreground">{idx + 1}</td>
                                         <td className="px-6 py-4 font-bold text-primary">{item.type}</td>
                                         <td className="px-6 py-4 font-medium text-foreground">₹ {Number(item.abovePurchase).toLocaleString()}</td>
@@ -140,7 +182,7 @@ const FarmerTypeList = () => {
                                                     <Edit2 size={16} />
                                                 </button>
                                                 <button
-                                                    onClick={() => handleDelete(item.id)}
+                                                    onClick={() => handleDelete(item._id)}
                                                     className="p-2 rounded-lg hover:bg-destructive/10 text-destructive transition-colors"
                                                 >
                                                     <Trash2 size={16} />
@@ -167,13 +209,13 @@ const FarmerTypeList = () => {
 
                 <Pagination
                     currentPage={currentPage}
-                    totalPages={1}
+                    totalPages={Math.ceil(filteredData.length / pageSize) || 1}
                     pageSize={pageSize}
                     onPageChange={setCurrentPage}
                     onPageSizeChange={setPageSize}
                     totalEntries={filteredData.length}
-                    startEntry={filteredData.length > 0 ? 1 : 0}
-                    endEntry={filteredData.length}
+                    startEntry={filteredData.length > 0 ? (currentPage - 1) * pageSize + 1 : 0}
+                    endEntry={Math.min(currentPage * pageSize, filteredData.length)}
                 />
             </div>
 
@@ -204,15 +246,17 @@ const FarmerTypeList = () => {
                         <button
                             type="button"
                             onClick={() => setIsModalOpen(false)}
-                            className="flex-1 px-4 py-2 border border-border rounded-lg text-sm font-semibold hover:bg-muted transition-colors"
+                            disabled={isActionLoading}
+                            className="flex-1 px-4 py-2 border border-border rounded-lg text-sm font-semibold hover:bg-muted transition-colors disabled:opacity-50"
                         >
                             Cancel
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20"
+                            disabled={isActionLoading}
+                            className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-semibold hover:bg-primary/90 transition-all shadow-lg shadow-primary/20 disabled:opacity-50 flex items-center justify-center gap-2"
                         >
-                            {editingItem ? 'Update' : 'Save'} Type
+                            {isActionLoading ? <Loader2 className="animate-spin" size={16} /> : (editingItem ? 'Update' : 'Save')} Type
                         </button>
                     </div>
                 </form>

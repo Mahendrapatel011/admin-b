@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Users, Phone, Mail, MapPin, Search, Plus, Trash2, Check, X } from 'lucide-react';
-import { MOCK_EMPLOYEES } from '../employee/mockData';
-import { MOCK_DESIGNATIONS } from '../employee/designationMockData';
+import { teamAPI, salesOfficerAPI, designationAPI } from '../../services/api';
 import Input from '../../components/ui/Input';
 import Modal from '../../components/ui/Modal';
-
 
 const TeamSettings = () => {
     const navigate = useNavigate();
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+    const [employees, setEmployees] = useState([]);
+    const [designations, setDesignations] = useState([]);
 
     // Form State
     const [teamForm, setTeamForm] = useState({
@@ -19,19 +19,46 @@ const TeamSettings = () => {
         handlerDesignation: ''
     });
 
-    // Mock initial team data
-    const [teams, setTeams] = useState([
-        {
-            id: 1,
-            teamName: 'Alpha Sales Team',
-            handlerName: 'Vikram Singhania',
-            handlerId: 'M005',
-            handlerDesignation: 'Manager',
-            handlerMobile: '9988776655'
-        }
-    ]);
+    const [teams, setTeams] = useState([]);
 
-    const employees = MOCK_EMPLOYEES;
+    React.useEffect(() => {
+        loadData();
+    }, []);
+
+    const loadData = async () => {
+        try {
+            const [empRes, desRes, teamRes] = await Promise.all([
+                salesOfficerAPI.getAll(),
+                designationAPI.getAll(),
+                teamAPI.getAll()
+            ]);
+
+            if (empRes.success) {
+                setEmployees((empRes.response || empRes.data || []).map(e => ({
+                    id: e._id,
+                    name: e.name,
+                    mobile: e.mobileNo,
+                    designation: e.designation
+                })));
+            }
+            if (desRes.success) setDesignations(desRes.response || desRes.data || []);
+
+            if (teamRes.success) {
+                const mappedTeams = (teamRes.data || []).map(t => ({
+                    id: t._id,
+                    teamName: t.name,
+                    handlerName: t.handler?.name || 'Unknown',
+                    handlerId: t.handler?._id,
+                    handlerDesignation: t.handler?.designation || 'N/A',
+                    handlerMobile: t.handler?.mobileNo || 'N/A',
+                    status: t.status
+                }));
+                setTeams(mappedTeams);
+            }
+        } catch (error) {
+            console.error("Failed to load team data", error);
+        }
+    };
 
     const getRoleColor = (role) => {
         if (!role) return 'text-gray-600 bg-gray-50 border-gray-100';
@@ -40,31 +67,30 @@ const TeamSettings = () => {
         return 'text-emerald-600 bg-emerald-50 border-emerald-100';
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        try {
+            const payload = {
+                name: teamForm.teamName,
+                handler: teamForm.handlerId,
+                status: 'Active'
+            };
+            await teamAPI.create(payload);
 
-        // Find handler details for mobile number
-        const handlerParams = employees.find(e => e.id === teamForm.handlerId);
-
-        const newTeam = {
-            id: Date.now(),
-            teamName: teamForm.teamName,
-            handlerName: teamForm.handlerName,
-            handlerDesignation: teamForm.handlerDesignation,
-            handlerMobile: handlerParams ? handlerParams.mobile : 'N/A'
-        };
-
-        setTeams(prev => [...prev, newTeam]);
-        console.log('Team Created:', newTeam);
-
-        // Reset and close
-        setTeamForm({
-            teamName: '',
-            handlerName: '',
-            handlerId: '',
-            handlerDesignation: ''
-        });
-        setIsCreateModalOpen(false);
+            // Reset and close
+            setTeamForm({
+                teamName: '',
+                handlerName: '',
+                handlerId: '',
+                handlerDesignation: ''
+            });
+            setIsCreateModalOpen(false);
+            loadData();
+            alert("Team created successfully!");
+        } catch (error) {
+            console.error("Create Team Failed", error);
+            alert("Failed to create team: " + (error.response?.data?.message || error.message));
+        }
     };
 
     return (
@@ -179,8 +205,8 @@ const TeamSettings = () => {
                                     required
                                 >
                                     <option value="">Select Designation</option>
-                                    {MOCK_DESIGNATIONS && MOCK_DESIGNATIONS.map(d => (
-                                        <option key={d.id} value={d.name}>{d.name}</option>
+                                    {designations.map(d => (
+                                        <option key={d._id || d.id} value={d.name}>{d.name}</option>
                                     ))}
                                 </select>
                             </div>

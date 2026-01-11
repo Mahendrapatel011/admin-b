@@ -7,7 +7,6 @@ import ProductForm from '../../components/features/product/ProductForm';
 import ProductListAnalytics from './components/ProductListAnalytics';
 import ProductListTable from './components/ProductListTable';
 import ProductDetailModal from './components/ProductDetailModal';
-import { PRODUCT_MASTER_DATA, MOCK_PRODUCTS } from './mockData';
 import { productAPI } from '../../services/api';
 
 const ProductList = () => {
@@ -34,7 +33,7 @@ const ProductList = () => {
             setIsLoading(true);
             const data = await productAPI.getAll();
             const productList = Array.isArray(data) ? data : (data?.data || data?.products || []);
-            
+
             const mappedProducts = productList.map(p => ({
                 id: p._id || p.productId || p.id,
                 name: p.productName || p.name,
@@ -57,14 +56,14 @@ const ProductList = () => {
             }));
 
             if (mappedProducts.length === 0) {
-                setProducts(MOCK_PRODUCTS);
+                setProducts([]);
             } else {
                 setProducts(mappedProducts);
             }
             console.log("✅ Products loaded:", mappedProducts.length);
         } catch (error) {
             console.error("❌ Failed to fetch products", error);
-            setProducts(MOCK_PRODUCTS);
+            setProducts([]);
         } finally {
             setIsLoading(false);
         }
@@ -131,8 +130,26 @@ const ProductList = () => {
 
             <ProductListAnalytics
                 stats={stats}
-                monthlySales={PRODUCT_MASTER_DATA.monthlySales}
-                categories={PRODUCT_MASTER_DATA.topCategories}
+                monthlySales={[]} // No sales API yet
+                categories={(() => {
+                    const counts = products.reduce((acc, p) => {
+                        const cat = p.category || 'Uncategorized';
+                        acc[cat] = (acc[cat] || 0) + 1;
+                        return acc;
+                    }, {});
+                    const total = products.length || 1;
+                    const colors = ['bg-emerald-500', 'bg-blue-500', 'bg-rose-500', 'bg-amber-500', 'bg-purple-500'];
+
+                    return Object.entries(counts)
+                        .map(([name, count], index) => ({
+                            name,
+                            count,
+                            percentage: Math.round((count / total) * 100),
+                            color: colors[index % colors.length]
+                        }))
+                        .sort((a, b) => b.count - a.count)
+                        .slice(0, 5);
+                })()}
                 dashboardFilter={dashboardFilter}
             />
 
@@ -175,6 +192,7 @@ const ProductList = () => {
             >
                 <div className="max-h-[80vh] overflow-y-auto px-1 custom-scrollbar">
                     <ProductForm
+                        key={selectedProduct ? selectedProduct.id : 'new-product'}
                         product={selectedProduct}
                         onSuccess={() => {
                             setIsFormOpen(false);

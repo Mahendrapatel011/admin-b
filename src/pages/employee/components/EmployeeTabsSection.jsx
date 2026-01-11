@@ -22,6 +22,7 @@ const EmployeeTabsSection = ({
     filteredPayments,
     filteredComplaints,
     filteredChallans,
+    filteredOrdersReceived,
     filterText,
     isAM,
     onPay,
@@ -46,6 +47,7 @@ const EmployeeTabsSection = ({
         { id: 'demos', label: 'Demos', icon: FlaskConical },
         { id: 'complaints', label: 'Complaints', icon: AlertCircle },
         { id: 'payments', label: 'Payments', icon: Wallet },
+        { id: 'ordersReceived', label: 'Orders Received', icon: TrendingUp },
         ...(isAM ? [{ id: 'challans', label: 'Delivery Challan', icon: Truck }] : []),
     ];
 
@@ -68,6 +70,7 @@ const EmployeeTabsSection = ({
     const paginatedPayments = getPaginatedData(filteredPayments);
     const paginatedComplaints = getPaginatedData(filteredComplaints);
     const paginatedChallans = getPaginatedData(filteredChallans);
+    const paginatedOrdersReceived = getPaginatedData(filteredOrdersReceived || []);
 
     // Helper to get stats based on active tab
     const getTabStats = () => {
@@ -218,6 +221,30 @@ const EmployeeTabsSection = ({
                     {
                         label: 'Delivered',
                         value: filteredChallans?.filter(c => c.status === 'Delivered').length || 0,
+                        icon: CheckCircle,
+                        color: 'text-emerald-600',
+                        bg: 'bg-emerald-50'
+                    }
+                ];
+            case 'ordersReceived':
+                return [
+                    {
+                        label: 'Total Received',
+                        value: filteredOrdersReceived?.length || 0,
+                        icon: TrendingUp,
+                        color: 'text-purple-600',
+                        bg: 'bg-purple-50'
+                    },
+                    {
+                        label: 'Pending',
+                        value: filteredOrdersReceived?.filter(o => o.status === 'Pending').length || 0,
+                        icon: Clock,
+                        color: 'text-amber-600',
+                        bg: 'bg-amber-50'
+                    },
+                    {
+                        label: 'Completed',
+                        value: filteredOrdersReceived?.filter(o => o.status === 'Delivered' || o.status === 'Completed').length || 0,
                         icon: CheckCircle,
                         color: 'text-emerald-600',
                         bg: 'bg-emerald-50'
@@ -684,6 +711,103 @@ const EmployeeTabsSection = ({
                             </div>
                         </div>
                     )}
+
+                    {/* Orders Received Tab */}
+                    {activeTab === 'ordersReceived' && (
+                        <div>
+                            <div className="p-4 border-b border-border bg-muted/10 flex items-center justify-between">
+                                <h4 className="font-bold flex items-center gap-2">
+                                    <TrendingUp size={18} className="text-purple-600" />
+                                    Orders Received by {filterText}
+                                </h4>
+                                <span className="text-xs font-bold px-2 py-1 bg-purple-100 text-purple-700 rounded-lg">{filteredOrdersReceived?.length || 0} records</span>
+                            </div>
+                            <div className="divide-y divide-border">
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="bg-muted/30 text-xs uppercase tracking-wider text-muted-foreground border-b border-border">
+                                            <tr>
+                                                <th className="px-4 py-3 font-semibold whitespace-nowrap">Order ID</th>
+                                                <th className="px-4 py-3 font-semibold">Farmer / Contact</th>
+                                                <th className="px-4 py-3 font-semibold">Location</th>
+                                                <th className="px-4 py-3 font-semibold">Date / Delivery</th>
+                                                <th className="px-4 py-3 font-semibold">Items</th>
+                                                <th className="px-4 py-3 font-semibold text-right">Amount</th>
+                                                <th className="px-4 py-3 font-semibold text-center">Status</th>
+                                                <th className="px-4 py-3 font-semibold text-right">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-border">
+                                            {paginatedOrdersReceived && paginatedOrdersReceived.length > 0 ? (
+                                                paginatedOrdersReceived.map(order => (
+                                                    <tr key={order.id} className="hover:bg-muted/20 transition-colors">
+                                                        <td className="px-4 py-3 font-mono font-medium text-xs text-muted-foreground">
+                                                            {order.id}
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <div className="font-semibold text-foreground">{order.farmer}</div>
+                                                            <div className="text-xs text-muted-foreground flex items-center gap-1">
+                                                                <Activity size={10} />
+                                                                {order.mobile}
+                                                            </div>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-muted-foreground">
+                                                            {order.location}
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <div className="font-medium">{order.date}</div>
+                                                            {order.deliveryDate && order.deliveryDate !== '-' && (
+                                                                <div className="text-xs text-muted-foreground">Del: {order.deliveryDate}</div>
+                                                            )}
+                                                        </td>
+                                                        <td className="px-4 py-3">
+                                                            <div className="font-medium">{order.product}</div>
+                                                            <div className="text-xs text-muted-foreground">{order.qty}</div>
+                                                        </td>
+                                                        <td className="px-4 py-3 text-right font-bold text-foreground">
+                                                            ₹{order.amount?.toLocaleString()}
+                                                        </td>
+                                                        <td className="px-4 py-3 text-center">
+                                                            <StatusBadge
+                                                                status={order.status}
+                                                                variant={
+                                                                    order.status === 'Delivered' ? 'success' :
+                                                                        order.status === 'In Transit' ? 'info' :
+                                                                            order.status === 'Pending' ? 'warning' :
+                                                                                order.status === 'Cancelled' ? 'danger' : 'default'
+                                                                }
+                                                                className="mx-auto"
+                                                            />
+                                                        </td>
+                                                        <td className="px-4 py-3 text-right">
+                                                            <button
+                                                                onClick={() => onView && onView(order)}
+                                                                className="p-2 hover:bg-primary/10 rounded-lg text-primary transition-colors"
+                                                                title="View Details"
+                                                            >
+                                                                <Eye size={16} />
+                                                            </button>
+                                                        </td>
+                                                    </tr>
+                                                ))
+                                            ) : (
+                                                <tr>
+                                                    <td colSpan="8" className="p-6">
+                                                        <EmptyState
+                                                            icon={TrendingUp}
+                                                            title="No orders received"
+                                                            description={`There are no orders assigned to ${filterText}.`}
+                                                            variant="compact"
+                                                        />
+                                                    </td>
+                                                </tr>
+                                            )}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Pagination */}
@@ -692,7 +816,8 @@ const EmployeeTabsSection = ({
                         activeTab === 'demos' ? filteredDemos :
                             activeTab === 'complaints' ? filteredComplaints :
                                 activeTab === 'payments' ? filteredPayments :
-                                    activeTab === 'challans' ? filteredChallans : [])
+                                    activeTab === 'ordersReceived' ? filteredOrdersReceived || [] :
+                                        activeTab === 'challans' ? filteredChallans : [])
                     .length > itemsPerPage && (
                         <Pagination
                             currentPage={currentPage}
@@ -702,7 +827,8 @@ const EmployeeTabsSection = ({
                                         activeTab === 'demos' ? filteredDemos :
                                             activeTab === 'complaints' ? filteredComplaints :
                                                 activeTab === 'payments' ? filteredPayments :
-                                                    activeTab === 'challans' ? filteredChallans : []
+                                                    activeTab === 'ordersReceived' ? filteredOrdersReceived || [] :
+                                                        activeTab === 'challans' ? filteredChallans : []
                             ).length / itemsPerPage)}
                             onPageChange={setCurrentPage}
                             pageSize={itemsPerPage}
@@ -713,7 +839,8 @@ const EmployeeTabsSection = ({
                                         activeTab === 'demos' ? filteredDemos :
                                             activeTab === 'complaints' ? filteredComplaints :
                                                 activeTab === 'payments' ? filteredPayments :
-                                                    activeTab === 'challans' ? filteredChallans : []
+                                                    activeTab === 'ordersReceived' ? filteredOrdersReceived || [] :
+                                                        activeTab === 'challans' ? filteredChallans : []
                             ).length}
                             startEntry={(currentPage - 1) * itemsPerPage + 1}
                             endEntry={Math.min(currentPage * itemsPerPage, (
@@ -722,7 +849,8 @@ const EmployeeTabsSection = ({
                                         activeTab === 'demos' ? filteredDemos :
                                             activeTab === 'complaints' ? filteredComplaints :
                                                 activeTab === 'payments' ? filteredPayments :
-                                                    activeTab === 'challans' ? filteredChallans : []
+                                                    activeTab === 'ordersReceived' ? filteredOrdersReceived || [] :
+                                                        activeTab === 'challans' ? filteredChallans : []
                             ).length)}
                         />
                     )}

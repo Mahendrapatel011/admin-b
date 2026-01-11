@@ -125,17 +125,19 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                 console.log("✅ Visit updated with endTime:", currentVisitId);
             } else {
                 const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
-                
+
                 const visitPayload = {
                     farmerIds: addedFarmers.map(f => f.id),
                     date: new Date().toISOString().split('T')[0],
                     startTime: startTimeStr,
-                    location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit'
+                    location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit',
+                    latitude: currentLocation?.lat,
+                    longitude: currentLocation?.lng
                 };
 
                 const response = await visitAPI.create(visitPayload);
                 const visitId = response?.data?._id || response?._id || response?.visitId;
-                
+
                 if (visitId) {
                     await visitAPI.update(visitId, { endTime: endTimeStr });
                     console.log("✅ Visit created and ended:", visitId);
@@ -159,17 +161,19 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
 
         try {
             const startTimeStr = `${startTime.getHours().toString().padStart(2, '0')}:${startTime.getMinutes().toString().padStart(2, '0')}`;
-            
+
             const visitPayload = {
                 farmerIds: [farmer.id],
                 date: new Date().toISOString().split('T')[0],
                 startTime: startTimeStr,
-                location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit'
+                location: manualLocation.village || manualLocation.tehsil || currentLocation?.address || 'Field Visit',
+                latitude: currentLocation?.lat,
+                longitude: currentLocation?.lng
             };
 
             const response = await visitAPI.create(visitPayload);
             const visitId = response?.data?._id || response?._id || response?.visitId;
-            
+
             if (visitId) {
                 setCurrentVisitId(visitId);
                 console.log("✅ Visit created:", visitId);
@@ -198,7 +202,7 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
         if (!addedFarmers.find(af => af.id === farmer.id)) {
             const newFarmer = { ...farmer, time: new Date().toLocaleTimeString() };
             setAddedFarmers(prev => [...prev, newFarmer]);
-            
+
             if (addedFarmers.length === 0) {
                 await createVisitOnFirstFarmer(farmer);
             }
@@ -219,13 +223,13 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                 village: newFarmer.address?.village || data.address?.village || '',
                 time: new Date().toLocaleTimeString()
             };
-            
+
             setAddedFarmers(prev => [...prev, farmerForList]);
-            
+
             if (addedFarmers.length === 0) {
                 await createVisitOnFirstFarmer(farmerForList);
             }
-            
+
             setIsAddFarmerModalOpen(false);
             setSearchTerm('');
             console.log("✅ New farmer added to visit:", farmerForList.name);
@@ -250,8 +254,8 @@ const VisitManager = ({ isModal = false, onClose = () => { } }) => {
                         <Play size={24} fill="currentColor" /> Start New Visit
                     </button>
                 ) : (
-                    <button 
-                        onClick={handleEndVisit} 
+                    <button
+                        onClick={handleEndVisit}
                         disabled={isSubmitting}
                         className="flex items-center gap-2 bg-rose-600 hover:bg-rose-700 text-white px-8 py-4 rounded-2xl text-lg font-bold transition-all shadow-xl shadow-rose-200 hover:scale-105 active:scale-95 disabled:opacity-50"
                     >

@@ -7,15 +7,9 @@ import FarmerDetailsRow from './components/FarmerDetailsRow';
 import FarmerTabsSection from './components/FarmerTabsSection';
 import FarmerModals from './components/FarmerModals';
 import {
-    INITIAL_FARMER_STATE,
-    MOCK_CROP_DETAILS,
-    MOCK_PENDING_HISTORY,
-    MONTHLY_PURCHASE,
-    MONTHLY_ORDERS,
-    MOCK_TRAINING_STATS,
-    MOCK_COMPLAINTS
+    INITIAL_FARMER_STATE
 } from './mockData';
-import { farmerAPI, orderAPI, visitAPI, demoAPI } from '../../services/api';
+import { farmerAPI, orderAPI, visitAPI, demoAPI, complaintAPI } from '../../services/api';
 
 const FarmerProfile = () => {
     const { id } = useParams();
@@ -41,9 +35,13 @@ const FarmerProfile = () => {
     const [recentOrders, setRecentOrders] = useState([]);
     const [visitHistory, setVisitHistory] = useState([]);
     const [demoHistory, setDemoHistory] = useState([]);
-    const [cropDetails] = useState(MOCK_CROP_DETAILS);
-    const [pendingHistory, setPendingHistory] = useState(MOCK_PENDING_HISTORY);
-    const [complaints] = useState(MOCK_COMPLAINTS);
+    const [cropDetails, setCropDetails] = useState([]);
+    const [pendingHistory, setPendingHistory] = useState([]);
+    const [complaints, setComplaints] = useState([]);
+    const [monthlyPurchase, setMonthlyPurchase] = useState([]);
+    const [monthlyOrders, setMonthlyOrders] = useState([]);
+    const [monthlyVisits, setMonthlyVisits] = useState([]);
+    const [monthlyDemos, setMonthlyDemos] = useState([]);
     const [transferData, setTransferData] = useState({ isTransferred: false });
 
     const activeQRs = useMemo(() => {
@@ -81,10 +79,25 @@ const FarmerProfile = () => {
                     status: f.status || 'Active',
                     crops: f.crops || [],
                     sizeOfLand: f.sizeOfLand || '',
-                    reference: f.reference || 'Self',
-                    referenceId: f.referenceId || '',
+                    reference: f.reference || 'Admin',
+                    referenceId: f.referenceId || null,
                     address: f.address || {},
                     createdAt: f.createdAt,
+                    location: {
+                        village: f.address?.village || f.address?.city || '',
+                        tehsil: f.address?.tehsil || '',
+                        district: f.address?.district || '',
+                        state: f.address?.state || '',
+                        pincode: f.address?.pincode || '',
+                        address: f.address?.fullAddress || ''
+                    },
+                    addedBy: f.addedBy || (f.reference ? {
+                        salesOfficer: {
+                            name: f.reference,
+                            id: f.referenceId || 'N/A',
+                            mobile: 'N/A'
+                        }
+                    } : null),
                     stats: {
                         totalOrders: 0,
                         totalPurchases: '₹0',
@@ -95,6 +108,21 @@ const FarmerProfile = () => {
                     }
                 });
                 console.log("✅ Farmer loaded:", f.farmerName);
+                
+                if (f.crops && f.crops.length > 0) {
+                    const mappedCrops = f.crops.map((crop, idx) => ({
+                        id: `CRP-${idx + 1}`,
+                        name: crop,
+                        variety: 'N/A',
+                        area: f.sizeOfLand ? `${f.sizeOfLand} Acres` : 'N/A',
+                        sowingDate: 'N/A',
+                        status: 'Growing',
+                        stage: 'Active'
+                    }));
+                    setCropDetails(mappedCrops);
+                } else {
+                    setCropDetails([]);
+                }
             }
         } catch (error) {
             console.error("❌ Failed to fetch farmer:", error);
@@ -117,30 +145,45 @@ const FarmerProfile = () => {
                 setRecentOrders(mappedOrders);
                 
                 const totalPurchases = mappedOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+                const pendingOrders = mappedOrders.filter(o => o.status !== 'delivered' && o.status !== 'Delivered' && o.status !== 'cancelled' && o.status !== 'Cancelled');
+                const pendingAmount = pendingOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+                
+                setPendingHistory(pendingOrders.map(o => ({
+                    id: o.id,
+                    date: o.date,
+                    total: o.total || 0,
+                    paid: 0,
+                    balance: o.total || 0
+                })));
+
                 setFarmer(prev => ({
                     ...prev,
                     stats: {
                         ...prev.stats,
                         totalOrders: mappedOrders.length,
-                        totalPurchases: `₹${totalPurchases.toLocaleString()}`
+                        totalPurchases: `₹${totalPurchases.toLocaleString()}`,
+                        pendingAmount: `₹${pendingAmount.toLocaleString()}`,
+                        ltv: `₹${totalPurchases.toLocaleString()}`
                     }
                 }));
                 console.log("✅ Orders loaded:", mappedOrders.length);
+            } else {
+                setPendingHistory([]);
             }
         } catch (error) {
             console.error("❌ Failed to fetch orders:", error);
         }
 
         try {
-            const visitsRes = await visitAPI.getByEntityId(id);
-            const visits = visitsRes?.data || visitsRes || [];
-            if (Array.isArray(visits) && visits.length > 0) {
-                const mappedVisits = visits.map(v => ({
-                    id: v._id,
-                    date: v.date || (v.createdAt ? new Date(v.createdAt).toISOString().split('T')[0] : ''),
-                    officer: v.salesOfficerId?.name || 'Unknown',
-                    officerId: v.salesOfficerId?._id || v.salesOfficerId,
-                    location: v.location || '',
+            const visitsRes = await visitAPI.getByFarmerId(id);
+            const visitData = visitsRes?.data || visitsRes;
+            if (visitData && visitData.visits && Array.isArray(visitData.visits)) {
+                const mappedVisits = visitData.visits.map((v, idx) => ({
+                    id: v._id || `visit-${idx}`,
+                    date: v.date || '',
+                    officer: 'Sales Officer',
+                    officerId: '',
+                    location: '',
                     startTime: v.startTime || '',
                     endTime: v.endTime || '',
                     status: v.endTime ? 'Completed' : 'In Progress'
@@ -154,20 +197,23 @@ const FarmerProfile = () => {
                     }
                 }));
                 console.log("✅ Visits loaded:", mappedVisits.length);
+            } else {
+                setVisitHistory([]);
             }
         } catch (error) {
             console.error("❌ Failed to fetch visits:", error);
+            setVisitHistory([]);
         }
 
         try {
             const demosRes = await demoAPI.getByFarmerId(id);
-            const demos = demosRes?.data || demosRes || [];
-            if (Array.isArray(demos) && demos.length > 0) {
-                const mappedDemos = demos.map(d => ({
-                    id: d._id,
-                    date: d.date || (d.createdAt ? new Date(d.createdAt).toISOString().split('T')[0] : ''),
-                    officer: d.salesOfficerId?.name || 'Unknown',
-                    officerId: d.salesOfficerId?._id || d.salesOfficerId,
+            const demoData = demosRes?.data || demosRes;
+            if (demoData && demoData.demos && Array.isArray(demoData.demos)) {
+                const mappedDemos = demoData.demos.map((d, idx) => ({
+                    id: d._id || `demo-${idx}`,
+                    date: d.date || '',
+                    officer: 'Sales Officer',
+                    officerId: '',
                     location: d.location || '',
                     crops: d.crops || [],
                     products: d.products || [],
@@ -184,12 +230,158 @@ const FarmerProfile = () => {
                     }
                 }));
                 console.log("✅ Demos loaded:", mappedDemos.length);
+            } else {
+                setDemoHistory([]);
             }
         } catch (error) {
             console.error("❌ Failed to fetch demos:", error);
+            setDemoHistory([]);
+        }
+
+        try {
+            const complaintsRes = await complaintAPI.getAll();
+            const allComplaints = complaintsRes?.data || complaintsRes || [];
+            const farmerComplaints = Array.isArray(allComplaints) 
+                ? allComplaints.filter(c => c.farmerId?._id === id || c.farmerId === id)
+                : [];
+            const mappedComplaints = farmerComplaints.map(c => ({
+                id: c._id || c.id,
+                subject: c.title || '',
+                status: c.status === 'resolved' ? 'Resolved' : 'Pending',
+                date: c.createdAt ? new Date(c.createdAt).toISOString().split('T')[0] : '',
+                priority: c.priority || 'Medium',
+                description: c.description || '',
+                farmer: c.farmerName || c.farmerId?.name || ''
+            }));
+            setComplaints(mappedComplaints);
+            console.log("✅ Complaints loaded:", mappedComplaints.length);
+        } catch (error) {
+            console.error("❌ Failed to fetch complaints:", error);
+            setComplaints([]);
         }
 
         setIsLoading(false);
+    };
+
+    useEffect(() => {
+        if (recentOrders.length > 0 || visitHistory.length > 0 || demoHistory.length > 0) {
+            calculateMonthlyStats();
+        }
+    }, [recentOrders, visitHistory, demoHistory]);
+
+    const calculateMonthlyStats = () => {
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        
+        const purchaseData = {};
+        const ordersData = {};
+        const visitsData = {};
+        const demosData = {};
+
+        recentOrders.forEach(order => {
+            if (order.date) {
+                const date = new Date(order.date);
+                const monthKey = date.toLocaleString('default', { month: 'short' });
+                purchaseData[monthKey] = (purchaseData[monthKey] || 0) + (order.total || 0);
+                ordersData[monthKey] = ordersData[monthKey] || { total: 0, delivered: 0, pending: 0 };
+                ordersData[monthKey].total++;
+                if (order.status === 'delivered' || order.status === 'Delivered') {
+                    ordersData[monthKey].delivered++;
+                } else {
+                    ordersData[monthKey].pending++;
+                }
+            }
+        });
+
+        visitHistory.forEach(visit => {
+            if (visit.date) {
+                const date = new Date(visit.date);
+                const monthKey = date.toLocaleString('default', { month: 'short' });
+                visitsData[monthKey] = visitsData[monthKey] || { total: 0, completed: 0, pending: 0 };
+                visitsData[monthKey].total++;
+                if (visit.status === 'Completed') {
+                    visitsData[monthKey].completed++;
+                } else {
+                    visitsData[monthKey].pending++;
+                }
+            }
+        });
+
+        demoHistory.forEach(demo => {
+            if (demo.date) {
+                const date = new Date(demo.date);
+                const monthKey = date.toLocaleString('default', { month: 'short' });
+                demosData[monthKey] = demosData[monthKey] || { total: 0, completed: 0, pending: 0 };
+                demosData[monthKey].total++;
+                if (demo.status === 'Completed') {
+                    demosData[monthKey].completed++;
+                } else {
+                    demosData[monthKey].pending++;
+                }
+            }
+        });
+
+        const currentMonth = new Date().getMonth();
+        const last6Months = [];
+        for (let i = 5; i >= 0; i--) {
+            const monthIndex = (currentMonth - i + 12) % 12;
+            const monthName = months[monthIndex];
+            last6Months.push({
+                month: monthName,
+                amount: purchaseData[monthName] || 0
+            });
+        }
+        setMonthlyPurchase(last6Months);
+
+        const ordersLast6Months = [];
+        for (let i = 5; i >= 0; i--) {
+            const monthIndex = (currentMonth - i + 12) % 12;
+            const monthName = months[monthIndex];
+            ordersLast6Months.push({
+                month: monthName,
+                total: ordersData[monthName]?.total || 0,
+                delivered: ordersData[monthName]?.delivered || 0,
+                pending: ordersData[monthName]?.pending || 0
+            });
+        }
+        setMonthlyOrders(ordersLast6Months);
+
+        const visitsLast6Months = [];
+        for (let i = 5; i >= 0; i--) {
+            const monthIndex = (currentMonth - i + 12) % 12;
+            const monthName = months[monthIndex];
+            const prevMonthIndex = (currentMonth - i - 1 + 12) % 12;
+            const prevMonthName = months[prevMonthIndex];
+            const currentTotal = visitsData[monthName]?.total || 0;
+            const prevTotal = visitsData[prevMonthName]?.total || 0;
+            const growth = prevTotal > 0 ? `${((currentTotal - prevTotal) / prevTotal * 100).toFixed(0)}%` : '0%';
+            visitsLast6Months.push({
+                month: monthName,
+                total: currentTotal,
+                completed: visitsData[monthName]?.completed || 0,
+                pending: visitsData[monthName]?.pending || 0,
+                growth: currentTotal > prevTotal ? `+${growth}` : growth
+            });
+        }
+        setMonthlyVisits(visitsLast6Months);
+
+        const demosLast6Months = [];
+        for (let i = 5; i >= 0; i--) {
+            const monthIndex = (currentMonth - i + 12) % 12;
+            const monthName = months[monthIndex];
+            const prevMonthIndex = (currentMonth - i - 1 + 12) % 12;
+            const prevMonthName = months[prevMonthIndex];
+            const currentTotal = demosData[monthName]?.total || 0;
+            const prevTotal = demosData[prevMonthName]?.total || 0;
+            const growth = prevTotal > 0 ? `${((currentTotal - prevTotal) / prevTotal * 100).toFixed(0)}%` : '0%';
+            demosLast6Months.push({
+                month: monthName,
+                total: currentTotal,
+                completed: demosData[monthName]?.completed || 0,
+                pending: demosData[monthName]?.pending || 0,
+                growth: currentTotal > prevTotal ? `+${growth}` : growth
+            });
+        }
+        setMonthlyDemos(demosLast6Months);
     };
 
     const handleAction = (type) => {
@@ -327,10 +519,10 @@ const FarmerProfile = () => {
                 farmer={farmer}
                 setFarmer={setFarmer}
                 onTransferSubmit={handleTransferSubmit}
-                monthlyPurchase={MONTHLY_PURCHASE}
-                monthlyOrders={MONTHLY_ORDERS}
-                monthlyVisits={MOCK_TRAINING_STATS.visits}
-                monthlyDemos={MOCK_TRAINING_STATS.demos}
+                monthlyPurchase={monthlyPurchase}
+                monthlyOrders={monthlyOrders}
+                monthlyVisits={monthlyVisits}
+                monthlyDemos={monthlyDemos}
                 transferHistory={[]}
                 cropDetails={cropDetails}
                 onSaveCrop={() => handleAction('crops')}

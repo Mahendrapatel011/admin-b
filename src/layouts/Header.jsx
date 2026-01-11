@@ -1,5 +1,7 @@
 import React from 'react';
-import { Bell, User, Menu } from 'lucide-react';
+import { Bell, User, Menu, LogOut } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
 
 /**
  * Header - Application header component
@@ -15,6 +17,14 @@ import { Bell, User, Menu } from 'lucide-react';
  * @returns {JSX.Element} Header component
  */
 const Header = ({ toggleSidebar }) => {
+    const { user, logout } = useAuth();
+    const navigate = useNavigate();
+
+    const handleLogout = () => {
+        logout();
+        navigate('/login');
+    };
+
     return (
         <header className="h-16 bg-card border-b border-border px-4 lg:px-6 flex items-center justify-between sticky top-0 z-30">
             <div className="flex items-center gap-4 flex-1">
@@ -33,12 +43,19 @@ const Header = ({ toggleSidebar }) => {
                 </button>
                 <div className="flex items-center gap-3 pl-2 sm:pl-4 border-l border-border">
                     <div className="text-right hidden sm:block">
-                        <p className="text-sm font-semibold whitespace-nowrap">Admin User</p>
-                        <p className="text-xs text-muted-foreground">Super Admin</p>
+                        <p className="text-sm font-semibold whitespace-nowrap">{user?.name || 'Admin'}</p>
+                        <p className="text-xs text-muted-foreground">{user?.mailId || 'admin@samridhi.com'}</p>
                     </div>
                     <div className="w-8 h-8 sm:w-10 sm:h-10 bg-primary/10 rounded-full flex items-center justify-center text-primary shrink-0">
                         <User size={18} className="sm:size-5" />
                     </div>
+                    <button
+                        onClick={handleLogout}
+                        className="p-2 rounded-md hover:bg-muted text-muted-foreground hover:text-destructive transition-colors"
+                        title="Logout"
+                    >
+                        <LogOut size={18} />
+                    </button>
                 </div>
             </div>
         </header>

@@ -13,7 +13,10 @@ const MetaModals = ({
     onClose,
     type,
     config,
-    onSubmit
+    onSubmit,
+    categories = [],
+    products = [],
+    skus = []
 }) => {
     return (
         <Modal
@@ -22,7 +25,18 @@ const MetaModals = ({
             title={`Add ${config.title}`}
             maxWidth="max-w-md"
         >
-            <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
+            <form className="space-y-4" onSubmit={(e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                // Handle file input manually if needed, but standard FormData handles it.
+                // However, for file input with id 'sub-cat-image-comp', we need to check if it has a file
+                const fileInput = e.target.querySelector('input[type="file"]');
+                if (fileInput && fileInput.files[0]) {
+                    data.image = fileInput.files[0];
+                }
+                onSubmit(data);
+            }}>
                 {type !== 'sku' && type !== 'schemas' && (
                     <div>
                         <label className="block text-sm font-medium text-muted-foreground mb-1">
@@ -30,6 +44,7 @@ const MetaModals = ({
                         </label>
                         <input
                             type="text"
+                            name="name"
                             placeholder={`Enter ${type.replace('-', ' ')} name`}
                             className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                             required
@@ -45,6 +60,7 @@ const MetaModals = ({
                             </label>
                             <input
                                 type="number"
+                                name="amount"
                                 placeholder="Enter amount"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                 required
@@ -56,6 +72,7 @@ const MetaModals = ({
                                     Unit <span className="text-destructive">*</span>
                                 </label>
                                 <select
+                                    name="unit"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
                                 >
@@ -71,6 +88,7 @@ const MetaModals = ({
                                     Packing <span className="text-destructive">*</span>
                                 </label>
                                 <select
+                                    name="packing"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
                                 >
@@ -92,12 +110,16 @@ const MetaModals = ({
                                 Select Product <span className="text-destructive">*</span>
                             </label>
                             <select
+                                name="product"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                 required
                             >
                                 <option value="">Select a product</option>
-                                <option value="prod1">Sample Product 1</option>
-                                <option value="prod2">Sample Product 2</option>
+                                {products.map(p => (
+                                    <option key={p._id || p.productId} value={p._id || p.productId}>
+                                        {p.productName}
+                                    </option>
+                                ))}
                             </select>
                         </div>
                         <div>
@@ -105,12 +127,16 @@ const MetaModals = ({
                                 Select SKU <span className="text-destructive">*</span>
                             </label>
                             <select
+                                name="sku"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                 required
                             >
                                 <option value="">Select SKU</option>
-                                <option value="sku1">500g Pouch</option>
-                                <option value="sku2">1kg Bag</option>
+                                {skus.map(s => (
+                                    <option key={s._id} value={s._id}>
+                                        {s.amount} {s.unit} - {s.packing}
+                                    </option>
+                                ))}
                             </select>
                         </div>
                         <div className="grid grid-cols-2 gap-4">
@@ -120,6 +146,7 @@ const MetaModals = ({
                                 </label>
                                 <input
                                     type="number"
+                                    name="purchaseCount"
                                     placeholder="Qty"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
@@ -131,6 +158,7 @@ const MetaModals = ({
                                 </label>
                                 <input
                                     type="number"
+                                    name="freeCount"
                                     placeholder="Free Qty"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
@@ -144,6 +172,7 @@ const MetaModals = ({
                                 </label>
                                 <input
                                     type="date"
+                                    name="startTime"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
                                 />
@@ -154,6 +183,7 @@ const MetaModals = ({
                                 </label>
                                 <input
                                     type="date"
+                                    name="endTime"
                                     className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                     required
                                 />
@@ -164,6 +194,7 @@ const MetaModals = ({
                                 Status <span className="text-destructive">*</span>
                             </label>
                             <select
+                                name="status"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                 required
                             >
@@ -181,14 +212,16 @@ const MetaModals = ({
                                 Select Category <span className="text-destructive">*</span>
                             </label>
                             <select
+                                name="category"
                                 className="w-full bg-background border border-border rounded-lg px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all font-semibold"
                                 required
                             >
                                 <option value="">Select a category</option>
-                                <option value="seeds">Seeds</option>
-                                <option value="pesticides">Pesticides</option>
-                                <option value="fertilizers">Fertilizers</option>
-                                <option value="equipment">Equipment</option>
+                                {categories.map(c => (
+                                    <option key={c._id || c.id} value={c.categorie || c.name || c.categoryName}>
+                                        {c.categorie || c.name || c.categoryName}
+                                    </option>
+                                ))}
                             </select>
                         </div>
                         <div>
@@ -196,7 +229,7 @@ const MetaModals = ({
                                 Sub-Category Image
                             </label>
                             <div className="border-2 border-dashed border-border rounded-lg p-4 hover:bg-muted/50 transition-colors text-center cursor-pointer group">
-                                <input type="file" className="hidden" id="sub-cat-image-comp" accept="image/*" />
+                                <input type="file" name="image" className="hidden" id="sub-cat-image-comp" accept="image/*" />
                                 <label htmlFor="sub-cat-image-comp" className="cursor-pointer flex flex-col items-center justify-center gap-2">
                                     <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary group-hover:scale-110 transition-transform">
                                         <Upload size={20} />

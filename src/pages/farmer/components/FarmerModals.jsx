@@ -133,15 +133,15 @@ const FarmerModals = ({
                         fatherName: farmer.fatherName,
                         gender: farmer.gender,
                         whatsapp: farmer.whatsapp,
-                        state: farmer.location.state,
-                        district: farmer.location.district,
-                        tehsil: farmer.location.tehsil,
-                        cityVillage: farmer.location.village,
-                        pincode: farmer.location.pincode,
-                        address: farmer.location.address,
-                        selectedCrops: farmer.stats.crops,
-                        totalLand: farmer.totalLand,
-                        landType: farmer.landType
+                        state: farmer.location?.state || farmer.address?.state || '',
+                        district: farmer.location?.district || farmer.address?.district || '',
+                        tehsil: farmer.location?.tehsil || farmer.address?.tehsil || '',
+                        cityVillage: farmer.location?.village || farmer.address?.village || farmer.address?.city || '',
+                        pincode: farmer.location?.pincode || farmer.address?.pincode || '',
+                        address: farmer.location?.address || farmer.address?.fullAddress || '',
+                        selectedCrops: farmer.stats?.crops || farmer.crops || [],
+                        totalLand: farmer.totalLand || farmer.sizeOfLand || '',
+                        landType: farmer.landType || ''
                     }}
                     onCancel={() => close('edit')}
                     onSubmit={(updatedData) => {
@@ -154,7 +154,7 @@ const FarmerModals = ({
                             gender: updatedData.gender,
                             whatsapp: updatedData.whatsapp,
                             location: {
-                                ...prev.location,
+                                ...(prev.location || {}),
                                 state: updatedData.state,
                                 district: updatedData.district,
                                 tehsil: updatedData.tehsil,
@@ -162,8 +162,18 @@ const FarmerModals = ({
                                 pincode: updatedData.pincode,
                                 address: updatedData.address
                             },
+                            address: {
+                                ...(prev.address || {}),
+                                state: updatedData.state,
+                                district: updatedData.district,
+                                tehsil: updatedData.tehsil,
+                                village: updatedData.cityVillage,
+                                city: updatedData.cityVillage,
+                                pincode: updatedData.pincode,
+                                fullAddress: updatedData.address
+                            },
                             stats: {
-                                ...prev.stats,
+                                ...(prev.stats || {}),
                                 crops: updatedData.selectedCrops,
                                 land: `${updatedData.totalLand} Acres`
                             },

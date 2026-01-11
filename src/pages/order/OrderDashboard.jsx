@@ -9,7 +9,6 @@ import MetricsGrid from '../../components/ui/MetricsGrid';
 import PieChartMetric from '../../components/ui/PieChartMetric';
 import OrderGrowthChart from './components/OrderGrowthChart';
 
-import { ORDER_GROWTH_DATA, ORDER_SOURCE_MIX } from './orderMockData';
 import { orderAPI } from '../../services/api';
 
 const OrderDashboard = () => {
@@ -109,11 +108,11 @@ const OrderDashboard = () => {
             { name: 'Cancelled', value: statusCounts.cancelled, color: '#ef4444' },
         ].filter(item => item.value > 0);
 
-        return result.length > 0 ? result : ORDER_SOURCE_MIX;
+        return result.length > 0 ? result : [{ name: 'No Data', value: 1, color: '#9ca3af' }];
     }, [filteredOrders]);
 
     const orderGrowthData = useMemo(() => {
-        if (filteredOrders.length === 0) return ORDER_GROWTH_DATA;
+        if (filteredOrders.length === 0) return [];
 
         const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         const monthlyData = {};
@@ -123,7 +122,7 @@ const OrderDashboard = () => {
                 const date = new Date(order.createdAt || order.orderDate);
                 if (isNaN(date.getTime())) return;
                 const monthName = months[date.getMonth()];
-                const amount = Number(order.totalAmount || order.amount || 0);
+                const amount = Number(order.totalPrice || order.totalAmount || order.amount || 0);
                 
                 if (!monthlyData[monthName]) {
                     monthlyData[monthName] = { orders: 0, revenue: 0 };
@@ -137,13 +136,13 @@ const OrderDashboard = () => {
 
         const result = months
             .map(name => ({
-                name,
+                month: name,
                 orders: monthlyData[name]?.orders || 0,
-                revenue: monthlyData[name]?.revenue || 0
+                sales: monthlyData[name]?.revenue || 0
             }))
-            .filter(m => m.orders > 0 || m.revenue > 0);
+            .filter(m => m.orders > 0 || m.sales > 0);
 
-        return result.length > 0 ? result : ORDER_GROWTH_DATA;
+        return result;
     }, [filteredOrders]);
 
     if (isLoading) {

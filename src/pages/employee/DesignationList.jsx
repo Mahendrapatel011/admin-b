@@ -1,36 +1,36 @@
-import React, { useState } from 'react';
-import { Plus, Edit2, Trash2, Award, Layers, ChevronUp, ChevronDown, X, Check, ArrowUp, ArrowDown } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Plus, Edit2, Trash2, Award, Layers, X, Check, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import Modal from '../../components/ui/Modal';
 import EmptyState from '../../components/ui/EmptyState';
 import Input from '../../components/ui/Input';
-
-/**
- * DesignationList - Manages employee hierarchy levels and designations
- * 
- * Provides an interface to:
- * - View all designations sorted by hierarchy level
- * - Add new designations with automatic level assignment
- * - Edit existing designation names and levels
- * - Delete designations
- * 
- * Features:
- * - Visual hierarchy indicators (colors, arrows)
- * - Level conflict detection
- * - Validation for names and levels
- * 
- * @component
- * @returns {JSX.Element} DesignationList page component
- */
-
-import { MOCK_DESIGNATIONS } from './designationMockData';
+import { designationAPI } from '../../services/api';
 
 const DesignationList = () => {
-    const [designations, setDesignations] = useState(MOCK_DESIGNATIONS);
-
+    const [designations, setDesignations] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingDesignation, setEditingDesignation] = useState(null);
     const [formData, setFormData] = useState({ name: '', level: '' });
+    const [errors, setErrors] = useState({});
+
+    useEffect(() => {
+        loadDesignations();
+    }, []);
+
+    const loadDesignations = async () => {
+        setIsLoading(true);
+        try {
+            const response = await designationAPI.getAll();
+            if (response.success) {
+                setDesignations(response.data || []);
+            }
+        } catch (error) {
+            console.error("Failed to load designations:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
 
     const handleOpenModal = (designation = null) => {
         if (designation) {
@@ -43,8 +43,6 @@ const DesignationList = () => {
         }
         setIsModalOpen(true);
     };
-
-    const [errors, setErrors] = useState({});
 
     const handleCloseModal = () => {
         setIsModalOpen(false);
@@ -63,12 +61,11 @@ const DesignationList = () => {
             if (!value || isNaN(level) || level < 1) {
                 error = 'Valid level number is required (min 1)';
             }
-            // Duplicate check removed to allow insertion/shifting
         }
         return error;
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
 
         const newErrors = {};
@@ -82,112 +79,66 @@ const DesignationList = () => {
             return;
         }
 
-        const targetLevel = parseInt(formData.level);
-
-        setDesignations(prev => {
-            let updatedList = [...prev];
-
+        try {
             if (editingDesignation) {
-                // Edit / Move Logic
-                const oldLevel = editingDesignation.level;
-
-                if (oldLevel !== targetLevel) {
-                    // Remove the item being edited temporarily to calculate shifts comfortably
-                    updatedList = updatedList.filter(d => d.id !== editingDesignation.id);
-
-                    if (targetLevel < oldLevel) {
-                        // Moving UP (e.g. 5 -> 2): Shift items at 2, 3, 4 DOWN to 3, 4, 5
-                        updatedList = updatedList.map(d => {
-                            if (d.level >= targetLevel && d.level < oldLevel) {
-                                return { ...d, level: d.level + 1 };
-                            }
-                            return d;
-                        });
-                    } else {
-                        // Moving DOWN (e.g. 2 -> 5): Shift items at 3, 4, 5 UP to 2, 3, 4
-                        updatedList = updatedList.map(d => {
-                            if (d.level > oldLevel && d.level <= targetLevel) {
-                                return { ...d, level: d.level - 1 };
-                            }
-                            return d;
-                        });
-                    }
-
-                    // Add back the edited item
-                    updatedList.push({ ...editingDesignation, name: formData.name, level: targetLevel });
-                } else {
-                    // Just name update
-                    updatedList = updatedList.map(d =>
-                        d.id === editingDesignation.id ? { ...d, name: formData.name } : d
-                    );
-                }
-
-            } else {
-                // New Add Logic: Insert at targetLevel
-                // Shift all designations with level >= targetLevel up by +1
-                updatedList = updatedList.map(d => {
-                    if (d.level >= targetLevel) {
-                        return { ...d, level: d.level + 1 };
-                    }
-                    return d;
-                });
-
-                updatedList.push({
-                    id: Date.now(),
+                await designationAPI.update(editingDesignation._id, {
                     name: formData.name,
-                    level: targetLevel
+                    level: parseInt(formData.level)
+                });
+            } else {
+                await designationAPI.create({
+                    name: formData.name,
+                    level: parseInt(formData.level)
                 });
             }
-
-            return updatedList.sort((a, b) => a.level - b.level);
-        });
-
-        handleCloseModal();
-    };
-
-    const handleDelete = (id) => {
-        if (confirm('Are you sure you want to delete this designation?')) {
-            setDesignations(prev => {
-                const itemToDelete = prev.find(d => d.id === id);
-                if (!itemToDelete) return prev;
-
-                const deletedLevel = itemToDelete.level;
-                // Filter out deleted item AND shift subsequent items up (decrement level)
-                return prev
-                    .filter(d => d.id !== id)
-                    .map(d => {
-                        if (d.level > deletedLevel) {
-                            return { ...d, level: d.level - 1 };
-                        }
-                        return d;
-                    })
-                    .sort((a, b) => a.level - b.level);
-            });
+            loadDesignations();
+            handleCloseModal();
+        } catch (error) {
+            console.error("Failed to save designation:", error);
+            alert("Failed to save designation: " + (error.response?.data?.message || error.message));
         }
     };
 
-    // Sort designations by level (Level 1 is TOP/Highest, so Ascending order)
+    const handleDelete = async (id) => {
+        if (!confirm('Are you sure you want to delete this designation?')) return;
+
+        try {
+            await designationAPI.delete(id);
+            loadDesignations();
+        } catch (error) {
+            console.error("Failed to delete designation:", error);
+            alert("Failed to delete designation: " + (error.response?.data?.message || error.message));
+        }
+    };
+
     const sortedDesignations = [...designations].sort((a, b) => a.level - b.level);
 
     const getLevelColor = (level) => {
-        // Inverse logic: Level 1 is highest priority
         if (designations.length === 0) return 'bg-gray-100 text-gray-700 border-gray-200';
 
         const maxLevel = Math.max(...designations.map(d => d.level));
-        // Calculate inverse strength (1 is strongest)
-        // If level is 1, ratio is 1.0. If level is max, ratio is small.
         const percentage = (maxLevel - level + 1) / maxLevel;
 
-        if (level === 1) return 'bg-purple-100 text-purple-700 border-purple-200'; // Top level
+        if (level === 1) return 'bg-purple-100 text-purple-700 border-purple-200';
         if (percentage >= 0.75) return 'bg-blue-100 text-blue-700 border-blue-200';
         if (percentage >= 0.5) return 'bg-emerald-100 text-emerald-700 border-emerald-200';
         if (percentage >= 0.25) return 'bg-amber-100 text-amber-700 border-amber-200';
         return 'bg-gray-100 text-gray-700 border-gray-200';
     };
 
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center min-h-screen">
+                <div className="text-center">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+                    <p className="text-muted-foreground">Loading designations...</p>
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="space-y-6">
-            {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-2xl font-black text-foreground tracking-tight">Designations</h1>
@@ -202,7 +153,6 @@ const DesignationList = () => {
                 </button>
             </div>
 
-            {/* Info Card */}
             <div className="bg-gradient-to-r from-primary/5 via-primary/10 to-primary/5 border border-primary/20 rounded-2xl p-4">
                 <div className="flex items-start gap-3">
                     <div className="p-2 bg-primary/10 rounded-lg">
@@ -217,7 +167,6 @@ const DesignationList = () => {
                 </div>
             </div>
 
-            {/* Designations Table */}
             <div className="bg-card border border-border rounded-2xl shadow-sm overflow-hidden">
                 <table className="w-full">
                     <thead className="bg-muted/50 border-b border-border">
@@ -231,7 +180,7 @@ const DesignationList = () => {
                     <tbody>
                         {sortedDesignations.map((designation, index) => (
                             <tr
-                                key={designation.id}
+                                key={designation._id}
                                 className="border-b border-border last:border-b-0 hover:bg-muted/20 transition-colors"
                             >
                                 <td className="px-6 py-4">
@@ -258,11 +207,9 @@ const DesignationList = () => {
                                         )}>
                                             Level {designation.level}
                                         </span>
-                                        {/* Min level (1) is TOP -> Up Arrow */}
                                         {designation.level === Math.min(...designations.map(d => d.level)) && (
                                             <ArrowUp size={16} className="text-purple-500" />
                                         )}
-                                        {/* Max level is BOTTOM -> Down Arrow */}
                                         {designation.level === Math.max(...designations.map(d => d.level)) && designations.length > 1 && (
                                             <ArrowDown size={16} className="text-gray-400" />
                                         )}
@@ -278,7 +225,7 @@ const DesignationList = () => {
                                             <Edit2 size={16} />
                                         </button>
                                         <button
-                                            onClick={() => handleDelete(designation.id)}
+                                            onClick={() => handleDelete(designation._id)}
                                             className="p-2 rounded-lg hover:bg-rose-50 text-rose-600 transition-colors"
                                             title="Delete"
                                         >
@@ -301,7 +248,6 @@ const DesignationList = () => {
                 )}
             </div>
 
-            {/* Add/Edit Modal */}
             {isModalOpen && (
                 <Modal
                     isOpen={isModalOpen}
@@ -310,8 +256,6 @@ const DesignationList = () => {
                     maxWidth="max-w-md"
                 >
                     <form onSubmit={handleSubmit} className="space-y-6">
-
-                        {/* Designation Name */}
                         <Input
                             label="Designation Name"
                             name="name"
@@ -330,7 +274,6 @@ const DesignationList = () => {
                             error={errors.name}
                         />
 
-                        {/* Level Number */}
                         <div className="space-y-4">
                             <Input
                                 label="Level Number"
@@ -356,7 +299,6 @@ const DesignationList = () => {
                             </p>
                         </div>
 
-                        {/* Level Preview */}
                         {formData.level && (
                             <div className={cn(
                                 "p-4 rounded-xl border flex items-center justify-between",
@@ -370,7 +312,6 @@ const DesignationList = () => {
                             </div>
                         )}
 
-                        {/* Actions */}
                         <div className="flex gap-3 pt-4 border-t border-border">
                             <button
                                 type="button"

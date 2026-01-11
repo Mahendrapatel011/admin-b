@@ -60,7 +60,7 @@ const FarmerSelector = ({
                                         <div>
                                             <p className="text-sm font-bold text-foreground">{searchResult.data.name}</p>
                                             <p className="text-[10px] text-muted-foreground flex items-center gap-1 font-bold italic">
-                                                <MapPin size={10} /> {searchResult.data.cityVillage || searchResult.data.address}
+                                                <MapPin size={10} /> {searchResult.data.village || searchResult.data.address || 'N/A'}
                                             </p>
                                         </div>
                                     </div>

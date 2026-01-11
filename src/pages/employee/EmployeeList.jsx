@@ -5,7 +5,6 @@ import PageHeader from '../../components/ui/PageHeader';
 import EmployeeStats from './components/EmployeeStats';
 import EmployeeTable from './components/EmployeeTable';
 import EmployeeModals from './components/EmployeeModals';
-import { MOCK_EMPLOYEES } from './mockData';
 import { salesOfficerAPI } from '../../services/api';
 
 const EmployeeList = ({ role }) => {
@@ -25,26 +24,49 @@ const EmployeeList = ({ role }) => {
         loadEmployees();
     }, [role]);
 
-    const loadEmployees = () => {
+    const loadEmployees = async () => {
         setIsLoading(true);
-        setTimeout(() => {
-            setEmployees(MOCK_EMPLOYEES);
-            console.log("ℹ️ Loaded mock employees (getAll API not available)");
+        try {
+            const response = await salesOfficerAPI.getAll();
+            if (response.success) {
+                const allEmployees = (response.response || []).map(emp => ({
+                    id: emp._id,
+                    name: emp.name,
+                    mobile: emp.mobileNo,
+                    email: emp.mailId,
+                    designation: emp.designation,
+                    status: emp.isActive ? 'Active' : 'Inactive',
+                    reportingManager: emp.reportingManagerName || 'N/A',
+                    territory: emp.location?.fullAddress || emp.location?.district || 'N/A'
+                }));
+                setEmployees(allEmployees);
+            }
+        } catch (error) {
+            console.error("Failed to load employees:", error);
+            setEmployees([]);
+        } finally {
             setIsLoading(false);
-        }, 500);
+        }
     };
 
     const roleBasedEmployees = useMemo(() => {
         if (!role) return employees;
+
         if (role === 'Manager') {
             return employees.filter(emp =>
-                emp.designation !== 'Sales Officer' &&
-                emp.designation !== 'Area Manager'
+                emp.designation !== 'SO' &&
+                emp.designation !== 'AM'
             );
         }
-        if (role === 'Godown Managers') {
-            return employees.filter(emp => emp.designation === 'Godown Manager');
+
+        if (role === 'Area Manager') {
+            return employees.filter(emp => emp.designation === 'AM');
         }
+
+        if (role === 'Sales Officer') {
+            return employees.filter(emp => emp.designation === 'SO');
+        }
+
         return employees.filter(emp => emp.designation === role);
     }, [role, employees]);
 
@@ -83,7 +105,17 @@ const EmployeeList = ({ role }) => {
     };
 
     const handleDelete = async (id) => {
-        alert('Delete API not available from backend');
+        if (!window.confirm('Are you sure you want to delete this employee?')) return;
+
+        try {
+            const response = await salesOfficerAPI.delete();
+            if (response.success) {
+                loadEmployees();
+            }
+        } catch (error) {
+            console.error("Failed to delete employee:", error);
+            alert("Failed to delete employee: " + (error.response?.data?.message || error.message));
+        }
     };
 
     const handleFormSubmit = async (formData) => {

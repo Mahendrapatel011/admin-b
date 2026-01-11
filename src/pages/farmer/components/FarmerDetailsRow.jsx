@@ -63,8 +63,8 @@ const FarmerDetailsRow = ({ farmer, transferData }) => {
                         <div>
                             <p className="text-xs text-muted-foreground font-semibold">Permanent Address</p>
                             <p className="text-sm font-medium text-foreground">
-                                {farmer.location.village}, {farmer.location.tehsil},<br />
-                                {farmer.location.district}, {farmer.location.state}
+                                {farmer.location?.village || farmer.address?.village || farmer.address?.city || 'N/A'}, {farmer.location?.tehsil || farmer.address?.tehsil || 'N/A'},<br />
+                                {farmer.location?.district || farmer.address?.district || 'N/A'}, {farmer.location?.state || farmer.address?.state || 'N/A'}
                             </p>
                         </div>
                     </div>
@@ -91,26 +91,26 @@ const FarmerDetailsRow = ({ farmer, transferData }) => {
                         <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-full flex items-center justify-center font-bold bg-emerald-100 text-emerald-700">
                                 {((transferData.isTransferred || farmer.transferredTo?.isTransferred)
-                                    ? (transferData.salesOfficer?.name || farmer.transferredTo.salesOfficer.name)
-                                    : farmer.addedBy.salesOfficer.name).charAt(0)}
+                                    ? (transferData.salesOfficer?.name || farmer.transferredTo?.salesOfficer?.name || 'N/A')
+                                    : farmer.addedBy?.salesOfficer?.name || farmer.reference || 'Admin').charAt(0)}
                             </div>
                             <div className="flex-1 min-w-0">
                                 <p className="font-bold truncate text-emerald-900">
                                     {(transferData.isTransferred || farmer.transferredTo?.isTransferred)
-                                        ? (transferData.salesOfficer?.name || farmer.transferredTo.salesOfficer.name)
-                                        : farmer.addedBy.salesOfficer.name}
+                                        ? (transferData.salesOfficer?.name || farmer.transferredTo?.salesOfficer?.name || 'N/A')
+                                        : farmer.addedBy?.salesOfficer?.name || farmer.reference || 'Admin'}
                                 </p>
                                 <p className="text-xs flex items-center gap-2 text-emerald-600">
                                     <span>
                                         {(transferData.isTransferred || farmer.transferredTo?.isTransferred)
-                                            ? (transferData.salesOfficer?.id || farmer.transferredTo.salesOfficer.id)
-                                            : farmer.addedBy.salesOfficer.id}
+                                            ? (transferData.salesOfficer?.id || farmer.transferredTo?.salesOfficer?.id || 'N/A')
+                                            : farmer.addedBy?.salesOfficer?.id || farmer.referenceId || 'N/A'}
                                     </span>
                                     <span className="flex items-center gap-1">
                                         <Smartphone size={10} />
                                         {(transferData.isTransferred || farmer.transferredTo?.isTransferred)
-                                            ? (transferData.salesOfficer?.mobile || farmer.transferredTo.salesOfficer.mobile)
-                                            : farmer.addedBy.salesOfficer.mobile}
+                                            ? (transferData.salesOfficer?.mobile || farmer.transferredTo?.salesOfficer?.mobile || 'N/A')
+                                            : farmer.addedBy?.salesOfficer?.mobile || 'N/A'}
                                     </span>
                                 </p>
                             </div>
@@ -124,17 +124,17 @@ const FarmerDetailsRow = ({ farmer, transferData }) => {
                         </div>
                         <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-full flex items-center justify-center font-bold bg-blue-100 text-blue-700">
-                                {farmer.addedBy.salesOfficer.name.charAt(0)}
+                                {(farmer.addedBy?.salesOfficer?.name || farmer.reference || 'Admin').charAt(0)}
                             </div>
                             <div className="flex-1 min-w-0">
                                 <p className="font-bold truncate text-blue-900">
-                                    {farmer.addedBy.salesOfficer.name}
+                                    {farmer.addedBy?.salesOfficer?.name || farmer.reference || 'Admin'}
                                 </p>
                                 <p className="text-xs flex items-center gap-2 text-blue-600">
-                                    <span>{farmer.addedBy.salesOfficer.id}</span>
+                                    <span>{farmer.addedBy?.salesOfficer?.id || farmer.referenceId || 'N/A'}</span>
                                     <span className="flex items-center gap-1">
                                         <Smartphone size={10} />
-                                        {farmer.addedBy.salesOfficer.mobile}
+                                        {farmer.addedBy?.salesOfficer?.mobile || 'N/A'}
                                     </span>
                                 </p>
                             </div>
@@ -160,7 +160,7 @@ const FarmerDetailsRow = ({ farmer, transferData }) => {
                     <div className="p-4 rounded-xl border bg-emerald-50 border-emerald-100 flex items-center justify-between">
                         <div>
                             <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-600">Total Land</p>
-                            <p className="text-xl font-bold text-emerald-900">{farmer.stats.land}</p>
+                            <p className="text-xl font-bold text-emerald-900">{farmer.stats?.land || farmer.sizeOfLand ? `${farmer.sizeOfLand} Acres` : 'N/A'}</p>
                         </div>
                         <div className="w-10 h-10 rounded-lg bg-emerald-100 flex items-center justify-center text-emerald-600">
                             <Layers size={20} />
@@ -173,11 +173,13 @@ const FarmerDetailsRow = ({ farmer, transferData }) => {
                             <p className="text-[10px] font-bold uppercase tracking-wider text-amber-600">Active Crops</p>
                         </div>
                         <div className="flex flex-wrap gap-2">
-                            {farmer.stats.crops.map((crop, idx) => (
+                            {(farmer.stats?.crops || farmer.crops || []).length > 0 ? (farmer.stats?.crops || farmer.crops || []).map((crop, idx) => (
                                 <span key={idx} className="px-2 py-1 bg-white border border-amber-200 rounded-md text-xs font-bold text-amber-700">
                                     {crop}
                                 </span>
-                            ))}
+                            )) : (
+                                <span className="text-xs text-muted-foreground">No crops registered</span>
+                            )}
                         </div>
                     </div>
                 </div>

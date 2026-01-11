@@ -63,13 +63,17 @@ const MetaTable = ({
                                     </>
                                 ) : type === 'schemas' ? (
                                     <>
-                                        <td className="px-6 py-4 font-semibold text-foreground">{item.product}</td>
-                                        <td className="px-6 py-4 text-foreground">{item.sku}</td>
-                                        <td className="px-6 py-4 text-foreground">{item.purchaseQty}</td>
-                                        <td className="px-6 py-4 text-emerald-600 font-semibold">+{item.freeQty}</td>
+                                        <td className="px-6 py-4 font-semibold text-foreground">
+                                            {item.product?.productName || 'Unknown Product'}
+                                        </td>
+                                        <td className="px-6 py-4 text-foreground">
+                                            {item.sku ? `${item.sku.amount} ${item.sku.unit} - ${item.sku.packing}` : 'Unknown SKU'}
+                                        </td>
+                                        <td className="px-6 py-4 text-foreground">{item.purchaseCount}</td>
+                                        <td className="px-6 py-4 text-emerald-600 font-semibold">+{item.freeCount}</td>
                                         <td className="px-6 py-4 text-xs text-muted-foreground">
-                                            <div>{item.startTime}</div>
-                                            <div>to {item.endTime}</div>
+                                            <div>{item.startTime && new Date(item.startTime).toLocaleDateString()}</div>
+                                            <div>to {item.endTime && new Date(item.endTime).toLocaleDateString()}</div>
                                         </td>
                                     </>
                                 ) : (

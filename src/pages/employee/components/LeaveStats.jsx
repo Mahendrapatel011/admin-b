@@ -7,7 +7,27 @@ import Card from '../../../components/ui/Card';
  * 
  * @component
  */
-const LeaveStats = ({ pendingCount }) => {
+const LeaveStats = ({ pendingCount, approvedMonthCount, leavesTodayCount, requests = [] }) => {
+    // If exact counts aren't passed, but the requests list is, we can calculate them
+    const pCount = pendingCount !== undefined ? pendingCount : requests.filter(r => r.status === 'Pending').length;
+
+    const aMonthCount = approvedMonthCount !== undefined ? approvedMonthCount : requests.filter(r => {
+        const isApproved = r.status === 'Approved';
+        if (!isApproved) return false;
+        const date = new Date(r.startDate || r.from);
+        const now = new Date();
+        return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+    }).length;
+
+    const tTodayCount = leavesTodayCount !== undefined ? leavesTodayCount : requests.filter(r => {
+        if (r.status !== 'Approved') return false;
+        const from = new Date(r.startDate || r.from);
+        const to = new Date(r.endDate || r.to);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        return today >= from && today <= to;
+    }).length;
+
     return (
         <Card className="p-0 border-border overflow-hidden">
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border">
@@ -19,7 +39,7 @@ const LeaveStats = ({ pendingCount }) => {
                         <div>
                             <p className="text-[10px] font-black uppercase text-amber-600 tracking-widest leading-none mb-1.5">Pending Requests</p>
                             <h3 className="text-3xl font-black text-amber-700 leading-none">
-                                {pendingCount}
+                                {pCount}
                             </h3>
                         </div>
                     </div>
@@ -32,7 +52,9 @@ const LeaveStats = ({ pendingCount }) => {
                         </div>
                         <div>
                             <p className="text-[10px] font-black uppercase text-emerald-600 tracking-widest leading-none mb-1.5">Approved Month</p>
-                            <h3 className="text-3xl font-black text-emerald-700 leading-none">12</h3>
+                            <h3 className="text-3xl font-black text-emerald-700 leading-none">
+                                {aMonthCount}
+                            </h3>
                         </div>
                     </div>
                 </div>
@@ -44,7 +66,9 @@ const LeaveStats = ({ pendingCount }) => {
                         </div>
                         <div>
                             <p className="text-[10px] font-black uppercase text-rose-600 tracking-widest leading-none mb-1.5">Leaves Today</p>
-                            <h3 className="text-3xl font-black text-rose-700 leading-none">4</h3>
+                            <h3 className="text-3xl font-black text-rose-700 leading-none">
+                                {tTodayCount}
+                            </h3>
                         </div>
                     </div>
                 </div>

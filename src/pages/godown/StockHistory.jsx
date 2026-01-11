@@ -12,7 +12,8 @@ import StockProductSummary from './components/StockProductSummary';
 import StockHistoryModals from './components/StockHistoryModals';
 
 // Mock Data & Helpers
-import { getInitialHistory } from './mockData';
+// Mock Data removed - Waiting for Backend History API
+// import { getInitialHistory } from './mockData';
 
 const StockHistory = () => {
     // const { id, stockId } = useParams();
@@ -23,7 +24,7 @@ const StockHistory = () => {
         product: 'Loading...', sku: '...', category: '...', quantity: 0, unit: 'Units', status: 'Available'
     };
 
-    const [history, setHistory] = useState(getInitialHistory(passedProduct));
+    const [history, setHistory] = useState([]);
     const [currentPage, setCurrentPage] = useState(1);
     const [itemsPerPage, setItemsPerPage] = useState(10);
     const [searchTerm, setSearchTerm] = useState('');

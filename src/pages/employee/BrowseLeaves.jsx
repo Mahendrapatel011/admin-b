@@ -1,8 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Search as SearchIcon } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-// Components
 import PageHeader from '../../components/ui/PageHeader';
 import Card from '../../components/ui/Card';
 import Input from '../../components/ui/Input';
@@ -10,45 +9,86 @@ import LeaveStats from './components/LeaveStats';
 import LeaveTable from './components/LeaveTable';
 import LeaveHistoryModal from './components/LeaveHistoryModal';
 
-// Mock Data
-import { MOCK_LEAVE_REQUESTS, MOCK_LEAVE_RECORDS_BY_ID } from './mockData';
+import { leaveAPI } from '../../services/api';
 
-/**
- * BrowseLeaves - Management of employee leave applications
- * Orchestrates sub-components for reviewing and processing leave requests.
- * 
- * @component
- * @returns {JSX.Element} BrowseLeaves page component
- */
 const BrowseLeaves = () => {
-    const [requests, setRequests] = useState(MOCK_LEAVE_REQUESTS);
+    const [requests, setRequests] = useState([]);
+    const [isLoading, setIsLoading] = useState(true);
     const [statusFilter, setStatusFilter] = useState('All');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedEmployee, setSelectedEmployee] = useState(null);
     const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
-    // Filtering logic
+    useEffect(() => {
+        fetchLeaves();
+    }, []);
+
+    const fetchLeaves = async () => {
+        setIsLoading(true);
+        try {
+            const res = await leaveAPI.getAll();
+            if (res.success) {
+                setRequests(res.data || []);
+            }
+        } catch (error) {
+            console.error("Failed to fetch leaves:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const filteredRequests = useMemo(() => {
         return requests.filter(req => {
             const matchesStatus = statusFilter === 'All' || req.status === statusFilter;
-            const matchesSearch = req.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                req.employeeId.toLowerCase().includes(searchQuery.toLowerCase());
+
+            const employee = req.employee || {};
+            const name = employee.name || req.name || '';
+            const empId = employee.employeeId || req.employeeId || '';
+
+            const matchesSearch = name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                empId.toLowerCase().includes(searchQuery.toLowerCase());
             return matchesStatus && matchesSearch;
         });
     }, [requests, statusFilter, searchQuery]);
 
-    const handleAction = (id, newStatus) => {
-        setRequests(prev => prev.map(req =>
-            req.id === id ? { ...req, status: newStatus } : req
-        ));
+    const handleAction = async (id, newStatus) => {
+        try {
+            const res = await leaveAPI.update(id, newStatus);
+            if (res.success) {
+                setRequests(prev => prev.map(req =>
+                    (req._id === id || req.id === id) ? { ...req, status: newStatus } : req
+                ));
+            }
+        } catch (error) {
+            console.error("Failed to update leave status:", error);
+            alert("Failed to update status");
+        }
     };
 
     const handleOpenHistory = (req) => {
+        const employee = req.employee || {};
+        const empId = employee.employeeId || req.employeeId;
+        const name = employee.name || req.name;
+        const role = employee.designation || req.role;
+
+        // Get all leaves for this specific employee from our current list
+        const history = requests.filter(r => {
+            const rEmpId = r.employee?.employeeId || r.employeeId;
+            return rEmpId === empId;
+        }).map(h => ({
+            id: h._id || h.id,
+            from: h.startDate || h.from,
+            to: h.endDate || h.to,
+            days: h.daysCount || h.days,
+            status: h.status,
+            reason: h.reason
+        }));
+
         setSelectedEmployee({
-            id: req.employeeId,
-            name: req.name,
-            role: req.role,
-            history: MOCK_LEAVE_RECORDS_BY_ID[req.employeeId] || []
+            id: empId,
+            name: name,
+            role: role,
+            history: history
         });
         setIsHistoryModalOpen(true);
     };
@@ -60,11 +100,9 @@ const BrowseLeaves = () => {
                 description="Consolidated portal for auditing and processing organizational leave applications."
             />
 
-            {/* Attendance & Leave Quick Stats */}
-            <LeaveStats pendingCount={requests.filter(r => r.status === 'Pending').length} />
+            <LeaveStats requests={requests} />
 
             <Card className="p-6 border-border/60 shadow-xl shadow-primary/[0.02]">
-                {/* Control Bar: Filters & Search */}
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-8">
                     <div className="flex flex-wrap gap-2">
                         {['All', 'Pending', 'Approved', 'Rejected'].map(status => (
@@ -93,15 +131,20 @@ const BrowseLeaves = () => {
                     </div>
                 </div>
 
-                {/* Requests Data Table */}
-                <LeaveTable
-                    requests={filteredRequests}
-                    onAction={handleAction}
-                    onOpenHistory={handleOpenHistory}
-                />
+                {isLoading ? (
+                    <div className="py-20 text-center">
+                        <div className="animate-spin w-8 h-8 border-4 border-primary border-t-transparent rounded-full mx-auto mb-4"></div>
+                        <p className="text-xs text-muted-foreground font-black uppercase tracking-widest">Loading Leaves...</p>
+                    </div>
+                ) : (
+                    <LeaveTable
+                        requests={filteredRequests}
+                        onAction={handleAction}
+                        onOpenHistory={handleOpenHistory}
+                    />
+                )}
             </Card>
 
-            {/* Employee Audit Trail Modal */}
             <LeaveHistoryModal
                 isOpen={isHistoryModalOpen}
                 onClose={() => setIsHistoryModalOpen(false)}

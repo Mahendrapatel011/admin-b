@@ -1,54 +1,121 @@
-import React, { useState } from 'react';
-import { Map, Calendar, User, Navigation, ArrowRight, ExternalLink, Search, ChevronDown, Check, X } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Map, Calendar, User, Navigation, ArrowRight, ExternalLink, Search, ChevronDown, Check, X, Loader2 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { MOCK_VISITS, MOCK_DEMOS, MOCK_FARMERS } from './mockData';
+import { visitAPI, demoAPI, salesOfficerAPI } from '../../services/api';
 
 const RouteViewer = () => {
-    // Mock Employee List (Using officers from visits/demos)
-    const MOCK_OFFICERS = [
-        { id: 'SO101', name: 'Rajesh Kumar', role: 'Sales Officer' },
-        { id: 'SO102', name: 'Sunita Sharma', role: 'Sales Officer' },
-        { id: 'AM201', name: 'Amit Patel', role: 'Area Manager' },
-    ];
-
+    const [officers, setOfficers] = useState([]);
     const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
     const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const [employeeSearch, setEmployeeSearch] = useState('');
+    const [activities, setActivities] = useState([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [isOfficersLoading, setIsOfficersLoading] = useState(false);
 
-    const filteredOfficers = MOCK_OFFICERS.filter(officer =>
+    // Fetch Employees on Mount
+    React.useEffect(() => {
+        loadOfficers();
+    }, []);
+
+    const loadOfficers = async () => {
+        try {
+            setIsOfficersLoading(true);
+            const res = await salesOfficerAPI.getAll();
+            if (res.success) {
+                const mapped = (res.response || []).map(o => ({
+                    id: o._id,
+                    name: o.name,
+                    role: o.designation || 'Sales Officer'
+                }));
+                setOfficers(mapped);
+            }
+        } catch (error) {
+            console.error("Failed to load officers", error);
+        } finally {
+            setIsOfficersLoading(false);
+        }
+    };
+
+    // Fetch Activities when Date/Employee changes
+    React.useEffect(() => {
+        if (selectedEmployeeId && selectedDate) {
+            loadActivities();
+        }
+    }, [selectedEmployeeId, selectedDate]);
+
+    const loadActivities = async () => {
+        try {
+            setIsLoading(true);
+            const [visitRes, demoRes] = await Promise.all([
+                visitAPI.getAll(),
+                demoAPI.getAll()
+            ]);
+
+            let visits = [];
+            if (visitRes.success) {
+                visits = (visitRes.data || []).filter(v => {
+                    const vDate = v.date ? new Date(v.date).toISOString().split('T')[0] : '';
+                    const vId = v.salesOfficerId?._id || v.salesOfficerId;
+                    return vDate === selectedDate && vId === selectedEmployeeId;
+                }).map(v => ({
+                    id: v._id,
+                    category: 'Visit',
+                    startTime: v.startTime,
+                    location: { lat: v.latitude, lng: v.longitude },
+                    tehsil: v.location || 'N/A',
+                    farmer: v.farmerIds?.[0]?.name || 'Farmer Visit',
+                    type: 'Field Visit'
+                }));
+            }
+
+            let demos = [];
+            if (demoRes.success) {
+                demos = (demoRes.data || []).filter(d => {
+                    const dDate = d.date ? new Date(d.date).toISOString().split('T')[0] : '';
+                    const dId = d.salesOfficerId?._id || d.salesOfficerId;
+                    return dDate === selectedDate && dId === selectedEmployeeId;
+                }).map(d => ({
+                    id: d._id,
+                    category: 'Demo',
+                    startTime: d.startTime,
+                    location: { lat: d.latitude, lng: d.longitude },
+                    tehsil: d.location || 'N/A',
+                    farmer: d.farmerId?.[0]?.name || 'Demo Activity',
+                    type: d.products?.join(', ') || 'Product Demo'
+                }));
+            }
+
+            const combined = [...visits, ...demos].sort((a, b) =>
+                (a.startTime || '').localeCompare(b.startTime || '')
+            );
+            setActivities(combined);
+
+        } catch (error) {
+            console.error("Failed to load activities", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const filteredOfficers = officers.filter(officer =>
         officer.name.toLowerCase().includes(employeeSearch.toLowerCase()) ||
         officer.role.toLowerCase().includes(employeeSearch.toLowerCase()) ||
         officer.id.toLowerCase().includes(employeeSearch.toLowerCase())
     );
 
-    const selectedEmployee = MOCK_OFFICERS.find(o => o.id === selectedEmployeeId);
-
-    // Combine Visits and Demos
-    const combinedActivities = [
-        ...MOCK_VISITS.map(v => ({ ...v, category: 'Visit' })),
-        ...MOCK_DEMOS.map(d => ({ ...d, category: 'Demo' }))
-    ];
-
-    // Filter Logic
-    const dailyActivities = combinedActivities.filter(activity => {
-        const matchesDate = activity.date === selectedDate;
-        const matchesEmployee = selectedEmployeeId ? activity.officerId === selectedEmployeeId : true;
-        return matchesDate && matchesEmployee && activity.location; // Only activities with location
-    });
-
-    // Sort by time (Mock sort as our mock data has simple time strings)
-    // Ideally this would parse real timestamps
-    const sortedActivities = dailyActivities.sort((a, b) => {
-        return a.startTime.localeCompare(b.startTime);
-    });
+    const selectedEmployee = officers.find(o => o.id === selectedEmployeeId);
+    const sortedActivities = activities;
 
     // Generate Google Maps URL
     const generateMapUrl = () => {
         if (sortedActivities.length === 0) return '#';
 
         const baseUrl = "https://www.google.com/maps/dir/";
-        const points = sortedActivities.map(activity => `${activity.location.lat},${activity.location.lng}`).join('/');
+        const points = sortedActivities
+            .filter(a => a.location?.lat && a.location?.lng)
+            .map(activity => `${activity.location.lat},${activity.location.lng}`)
+            .join('/');
 
         return `${baseUrl}${points}`;
     };
@@ -173,12 +240,12 @@ const RouteViewer = () => {
                     </div>
                     <div className="flex items-end">
                         <button
-                            disabled={sortedActivities.length < 2}
+                            disabled={sortedActivities.filter(a => a.location?.lat).length < 2 || isLoading}
                             onClick={() => window.open(generateMapUrl(), '_blank')}
                             className="w-full flex items-center justify-center gap-2 bg-primary hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground px-6 py-2.5 rounded-xl font-black transition-all shadow-xl shadow-primary/20 active:scale-95"
                         >
-                            <Navigation size={18} />
-                            View Route on Map
+                            {isLoading ? <Loader2 size={18} className="animate-spin" /> : <Navigation size={18} />}
+                            {isLoading ? 'Loading Route...' : 'View Route on Map'}
                         </button>
                     </div>
                 </div>

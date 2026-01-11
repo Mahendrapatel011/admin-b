@@ -1,50 +1,99 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ChevronLeft, Info, Download, TrendingUp, AlertTriangle } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
-// Components
 import PageHeader from '../../components/ui/PageHeader';
 import Card from '../../components/ui/Card';
 import InventoryTable from '../../components/features/product/shared/InventoryTable';
 import StockProtTable from './components/StockProtTable';
+import { stockAPI, salesOfficerAPI } from '../../services/api';
 
-// Mock Data
-import { MOCK_EMPLOYEE_STOCK, MOCK_STOCK_REQUESTS, MOCK_INWARD_SHIPMENTS, STOCK_FILTERS } from './employeeStockMock';
+const STOCK_FILTERS = [
+    { label: 'Available Stock', value: 'Available', color: 'bg-emerald-500' },
+    { label: 'Expired Stock', value: 'Expired', color: 'bg-rose-500' },
+    { label: 'Damaged Stock', value: 'Damaged', color: 'bg-orange-500' },
+    { label: 'Finish Stock', value: 'Finish', color: 'bg-red-500' },
+    { label: 'Stock Prot', value: 'Prot', color: 'bg-indigo-500' },
+];
 
-/**
- * EmployeeStockView - Inventory possession tracking for specific employee
- * Orchestrates possession tables, requests, and shipment confirmations.
- * 
- * @component
- * @returns {JSX.Element} EmployeeStockView page component
- */
 const EmployeeStockView = () => {
-    useParams();
+    const { id } = useParams();
     const navigate = useNavigate();
     const [activeFilter, setActiveFilter] = useState('Available');
-    const [shipments, setShipments] = useState(MOCK_INWARD_SHIPMENTS);
+    const [isLoading, setIsLoading] = useState(true);
+    const [employee, setEmployee] = useState(null);
+    const [stock, setStock] = useState([]);
+    const [stockRequests, setStockRequests] = useState([]);
+    const [shipments, setShipments] = useState([]);
 
-    // Mock Employee Context (Consistent with profile)
-    const employee = { name: 'Amit Patel', role: 'Area Manager' };
+    useEffect(() => {
+        loadStockData();
+    }, [id]);
 
-    // Filtering logic for POSSESSION stock
+    const loadStockData = async () => {
+        setIsLoading(true);
+        try {
+            const [empRes, stockRes, requestsRes, shipmentsRes] = await Promise.all([
+                salesOfficerAPI.getAll(),
+                stockAPI.getEmployeeStock(id),
+                stockAPI.getRequests(id),
+                stockAPI.getShipments(id)
+            ]);
+
+            if (empRes.success) {
+                const emp = empRes.response.find(e => e._id === id);
+                setEmployee(emp || { name: 'Employee', designation: 'Staff' });
+            }
+
+            if (stockRes.success) {
+                setStock(stockRes.data || []);
+            }
+
+            if (requestsRes.success) {
+                setStockRequests(requestsRes.data || []);
+            }
+
+            if (shipmentsRes.success) {
+                setShipments(shipmentsRes.data || []);
+            }
+        } catch (error) {
+            console.error("Failed to load stock data:", error);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const possessionStock = useMemo(() => {
-        return MOCK_EMPLOYEE_STOCK.filter(item => {
+        return stock.filter(item => {
             if (activeFilter === 'Finish') return item.quantity === 0;
-            if (activeFilter === 'Prot') return false; // Handled by specialized table
+            if (activeFilter === 'Prot') return false;
             return item.status === activeFilter;
         });
-    }, [activeFilter]);
+    }, [stock, activeFilter]);
 
-    const handleConfirmReceipt = (shipmentId) => {
-        alert(`Confirming physical receipt for shipment: ${shipmentId}`);
-        setShipments(prev => prev.filter(s => s.id !== shipmentId));
+    const handleConfirmReceipt = async (shipmentId) => {
+        try {
+            await stockAPI.confirmShipment(shipmentId);
+            loadStockData();
+        } catch (error) {
+            console.error("Failed to confirm shipment:", error);
+        }
     };
+
+    if (isLoading) {
+        return (
+            <div className="flex items-center justify-center min-h-screen">
+                <div className="text-center">
+                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+                    <p className="text-muted-foreground">Loading stock data...</p>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-10">
-            {/* Contextual Navigation */}
             <div>
                 <button
                     onClick={() => navigate(-1)}
@@ -55,7 +104,7 @@ const EmployeeStockView = () => {
                 </button>
                 <PageHeader
                     title="Possession Inventory"
-                    description={`Auditing physical stock currently held by ${employee.name} (${employee.role}).`}
+                    description={`Auditing physical stock currently held by ${employee?.name} (${employee?.designation}).`}
                     actions={[
                         { label: "Possession Audit Report", icon: Download, variant: "outline", onClick: () => { } }
                     ]}
@@ -63,7 +112,6 @@ const EmployeeStockView = () => {
             </div>
 
             <Card className="p-6 border-border/60 shadow-xl shadow-primary/[0.02]">
-                {/* Status Segment Control */}
                 <div className="flex flex-wrap bg-muted/50 p-1.5 rounded-2xl gap-1 mb-8 w-fit border border-border/50">
                     {STOCK_FILTERS.map(filter => (
                         <button
@@ -85,7 +133,7 @@ const EmployeeStockView = () => {
                 <div className="space-y-6">
                     {activeFilter === 'Prot' ? (
                         <StockProtTable
-                            requests={MOCK_STOCK_REQUESTS}
+                            requests={stockRequests}
                             shipments={shipments}
                             onConfirmReceipt={handleConfirmReceipt}
                         />
@@ -99,7 +147,6 @@ const EmployeeStockView = () => {
                 </div>
             </Card>
 
-            {/* Regulatory & Compliance Guidelines */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 {[
                     { label: "Possession Rule", icon: Info, text: "Verify physical quantity before confirming inward shipments.", color: "primary" },

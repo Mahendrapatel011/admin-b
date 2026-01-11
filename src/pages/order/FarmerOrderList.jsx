@@ -9,7 +9,16 @@ import OrderTable from './components/OrderTable';
 import OrderDetailModal from './components/OrderDetailModal';
 import OrderPaymentModal from './components/OrderPaymentModal';
 
-import { MOCK_ORDERS, ORDER_LIST_STATS, getDate } from './orderMockData';
+import { ShoppingCart, ShieldAlert, Clock, CheckCircle2, XCircle, RotateCcw } from 'lucide-react';
+
+const ORDER_LIST_STATS = [
+    { label: 'All Order', value: '0', icon: ShoppingCart, color: 'text-primary', bg: 'bg-primary/10', borderColor: 'border-primary/20' },
+    { label: 'Payment Confirmation', value: '0', icon: ShieldAlert, color: 'text-violet-600', bg: 'bg-violet-50', borderColor: 'border-violet-100' },
+    { label: 'New Order', value: '0', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50', borderColor: 'border-amber-100' },
+    { label: 'Delivered Order', value: '0', icon: CheckCircle2, color: 'text-emerald-600', bg: 'bg-emerald-50', borderColor: 'border-emerald-100' },
+    { label: 'Cancel Order', value: '0', icon: XCircle, color: 'text-rose-600', bg: 'bg-rose-50', borderColor: 'border-rose-100' },
+    { label: 'Return Order', value: '0', icon: RotateCcw, color: 'text-blue-600', bg: 'bg-blue-50', borderColor: 'border-blue-100' },
+];
 import { orderAPI } from '../../services/api';
 
 const FarmerOrderList = () => {
@@ -36,41 +45,75 @@ const FarmerOrderList = () => {
             const ordersList = data?.response || data?.data || data?.orders || (Array.isArray(data) ? data : []);
 
             const mappedOrders = ordersList
-                .filter(o => !o.salesOfficerId || o.paymentMethod === 'online')
-                .map(o => ({
-                    id: o.orderId || o._id,
-                    date: o.createdAt ? new Date(o.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                    farmer: o.farmerId?.farmerName || o.farmerName || 'Unknown',
-                    farmerId: o.farmerId?._id || o.farmerId,
-                    district: o.farmerId?.address?.district || o.location || 'N/A',
-                    products: o.products?.length || o.selectedProductIds?.length || 0,
-                    total: o.totalAmount || o.amount || 0,
-                    advance: o.paidAmount || o.advance || 0,
-                    paid: o.paidAmount || 0,
-                    remaining: (o.totalAmount || 0) - (o.paidAmount || 0),
-                    status: mapStatus(o.status),
-                    statusColor: getStatusColor(o.status),
-                    paymentMethod: o.paymentMethod || 'cash',
-                    utrId: o.utrId || '',
-                    farmerHandlerDesignation: 'Self',
-                    timeline: o.timeline || [{
-                        date: o.createdAt ? new Date(o.createdAt).toLocaleString() : new Date().toLocaleString(),
-                        event: 'Order Placed',
-                        remark: 'Order created by farmer'
-                    }],
-                    ...o
-                }));
+                .filter(o => {
+                    const farmer = o.farmerId;
+                    if (!farmer) return false;
+                    const referenceId = farmer.referenceId;
+                    const reference = farmer.reference;
+                    return !referenceId && (!reference || reference === 'Self' || reference === 'Admin');
+                })
+                .map(o => {
+                    const totalPrice = Number(o.totalPrice) || Number(o.totalAmount) || 0;
+                    const paidAmount = Number(o.paidAmount) || Number(o.advancePayment) || 0;
+                    const remaining = Math.max(0, totalPrice - paidAmount);
 
-            if (mappedOrders.length > 0) {
-                setOrders(mappedOrders);
-                console.log("✅ Farmer orders loaded:", mappedOrders.length);
-            } else {
-                setOrders(MOCK_ORDERS.filter(o => o.farmerHandlerDesignation === 'Self'));
-                console.log("ℹ️ Using mock data");
-            }
+                    let locationStr = o.location || '';
+                    if (!locationStr && o.farmerId?.address) {
+                        const addr = o.farmerId.address;
+                        const parts = [
+                            addr.village || addr.city,
+                            addr.tehsil,
+                            addr.district,
+                            addr.state
+                        ].filter(Boolean);
+                        locationStr = parts.length > 0 ? parts.join(', ') : 'N/A';
+                    }
+                    if (!locationStr) {
+                        locationStr = o.farmerId?.address?.district || 'N/A';
+                    }
+
+                    return {
+                        id: o.orderId || o._id,
+                        _id: o._id || o.orderId,
+                        date: o.createdAt ? new Date(o.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                        createdAt: o.createdAt,
+                        farmer: o.farmerId?.farmerName || 'Unknown',
+                        farmerName: o.farmerId?.farmerName || 'Unknown',
+                        farmerId: o.farmerId?._id || o.farmerId,
+                        farmerPhone: o.farmerId?.mobileNumber || 'N/A',
+                        location: locationStr,
+                        district: o.farmerId?.address?.district || locationStr || 'N/A',
+                        products: o.items?.length || o.totalItems || 0,
+                        items: o.items || [],
+                        total: totalPrice,
+                        totalAmount: totalPrice,
+                        advance: paidAmount,
+                        advancePayment: paidAmount,
+                        paid: paidAmount,
+                        paidAmount: paidAmount,
+                        remaining: remaining,
+                        remainingAmount: remaining,
+                        status: mapStatus(o.orderStatus || o.status),
+                        orderStatus: o.orderStatus || o.status,
+                        statusColor: getStatusColor(o.orderStatus || o.status),
+                        paymentMethod: o.paymentMethod || 'cash',
+                        utrId: o.utrId || '',
+                        farmerType: o.farmerId?.reference || 'Admin',
+                        farmerHandlerDesignation: 'Self',
+                        timeline: o.timeline || [{
+                            date: o.createdAt ? new Date(o.createdAt).toLocaleString() : new Date().toLocaleString(),
+                            event: 'Order Placed',
+                            remark: 'Order created by farmer'
+                        }],
+                        ...o
+                    };
+                });
+
+            setOrders(mappedOrders);
+            console.log("✅ Farmer orders loaded:", mappedOrders.length);
         } catch (error) {
             console.error("❌ Failed to fetch orders:", error);
-            setOrders(MOCK_ORDERS.filter(o => o.farmerHandlerDesignation === 'Self'));
+            setOrders([]);
         } finally {
             setIsLoading(false);
         }
@@ -78,17 +121,19 @@ const FarmerOrderList = () => {
 
     const mapStatus = (status) => {
         const statusMap = {
+            'placed': 'Payment Confirmation',
             'pending': 'Payment Confirmation',
             'confirmed': 'New Order',
             'shipped': 'In Transit',
             'delivered': 'Delivered',
             'cancelled': 'Cancelled'
         };
-        return statusMap[(status || '').toLowerCase()] || 'New Order';
+        return statusMap[(status || '').toLowerCase()] || 'Payment Confirmation';
     };
 
     const getStatusColor = (status) => {
         const colorMap = {
+            'placed': 'bg-yellow-100 text-yellow-700',
             'pending': 'bg-yellow-100 text-yellow-700',
             'confirmed': 'bg-amber-100 text-amber-700',
             'shipped': 'bg-blue-100 text-blue-700',
@@ -159,7 +204,7 @@ const FarmerOrderList = () => {
                 status: 'New Order',
                 statusColor: 'bg-amber-100 text-amber-700',
                 timeline: [...(o.timeline || []), {
-                    date: getDate(0) + ' ' + new Date().toLocaleTimeString(),
+                    date: new Date().toISOString().split('T')[0] + ' ' + new Date().toLocaleTimeString(),
                     event: 'Payment Confirmed',
                     remark: 'Admin confirmed payment receipt.'
                 }]
@@ -177,25 +222,42 @@ const FarmerOrderList = () => {
         setIsPaymentModalOpen(true);
     };
 
-    const handleProcessPayment = (orderId, paymentDetails) => {
-        setOrders(prev => prev.map(o => {
-            if (o.id === orderId) {
-                const newPaid = (o.paid || 0) + paymentDetails.amount;
-                const newRemaining = Math.max(0, o.remaining - paymentDetails.amount);
-                return {
-                    ...o,
-                    paid: newPaid,
-                    remaining: newRemaining,
-                    advance: (o.advance || 0) + paymentDetails.amount,
-                    timeline: [...(o.timeline || []), {
-                        date: getDate(0) + ' ' + new Date().toLocaleTimeString(),
-                        event: 'Payment Received',
-                        remark: `Payment of ₹${paymentDetails.amount} received via ${paymentDetails.mode}. Notes: ${paymentDetails.notes}`
-                    }]
-                };
-            }
-            return o;
-        }));
+    const handleProcessPayment = async (orderId, paymentDetails) => {
+        try {
+            await orderAPI.addPayment(orderId, paymentDetails.amount);
+
+            setOrders(prev => prev.map(o => {
+                if (o.id === orderId) {
+                    const currentPaid = o.paidAmount || o.paid || o.advance || 0;
+                    const newPaid = currentPaid + paymentDetails.amount;
+                    const totalAmount = o.totalPrice || o.totalAmount || o.total || 0;
+                    const newRemaining = Math.max(0, totalAmount - newPaid);
+
+                    return {
+                        ...o,
+                        paid: newPaid,
+                        paidAmount: newPaid,
+                        remaining: newRemaining,
+                        remainingAmount: newRemaining,
+                        advance: newPaid,
+                        advancePayment: newPaid,
+                        timeline: [...(o.timeline || []), {
+                            date: new Date().toISOString().split('T')[0] + ' ' + new Date().toLocaleTimeString(),
+                            event: 'Payment Received',
+                            remark: `Payment of ₹${paymentDetails.amount} received via ${paymentDetails.mode}. Notes: ${paymentDetails.notes || ''}`
+                        }]
+                    };
+                }
+                return o;
+            }));
+
+            await fetchOrders();
+            setIsPaymentModalOpen(false);
+            alert(`✅ Payment of ₹${paymentDetails.amount} added successfully!`);
+        } catch (error) {
+            console.error("❌ Failed to add payment:", error);
+            alert(error.response?.data?.message || 'Failed to add payment. Please try again.');
+        }
     };
 
     if (isLoading) {

@@ -1,7 +1,9 @@
 import React from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import ProtectedRoute from './components/auth/ProtectedRoute';
 import Layout from './layouts/Layout';
-import PlaceholderPage from './pages/common/PlaceholderPage';
+import Login from './pages/auth/Login';
 import EmployeeList from './pages/employee/EmployeeList';
 import LocationList from './pages/master/LocationList';
 import FarmerList from './pages/farmer/FarmerList';
@@ -27,7 +29,6 @@ import ComplaintTypeList from './pages/complaint/ComplaintTypeList';
 import IndividualEmployeeDashboard from './pages/employee/IndividualEmployeeDashboard';
 import BrowseLeaves from './pages/employee/BrowseLeaves';
 import EmployeeStockView from './pages/employee/EmployeeStockView';
-
 import CreateOrder from './pages/order/CreateOrder';
 import PaymentQRSettings from './pages/settings/PaymentQRSettings';
 import PayrollSettings from './pages/settings/PayrollSettings';
@@ -57,10 +58,17 @@ import { LocationProvider } from './context/LocationContext';
 
 function App() {
   return (
-    <LocationProvider>
-      <Layout>
+    <AuthProvider>
+      <LocationProvider>
         <Routes>
-          <Route path="/" element={<MainDashboard />} />
+          <Route path="/login" element={<Login />} />
+          <Route
+            path="/*"
+            element={
+              <ProtectedRoute>
+                <Layout>
+                  <Routes>
+                    <Route path="/" element={<MainDashboard />} />
 
           {/* Location */}
           <Route path="/location/state" element={<LocationList key="state" level="state" />} />
@@ -137,11 +145,17 @@ function App() {
           <Route path="/settings/notifications" element={<NotificationSettings />} />
           <Route path="/settings/payment-qr" element={<PaymentQRSettings />} />
           <Route path="/settings/policy" element={<PayrollSettings />} />
-          <Route path="/settings/team" element={<TeamSettings />} />
-          <Route path="/settings/team/:id" element={<TeamDetails />} />
+                    <Route path="/settings/team" element={<TeamSettings />} />
+                    <Route path="/settings/team/:id" element={<TeamDetails />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Layout>
+              </ProtectedRoute>
+            }
+          />
         </Routes>
-      </Layout>
-    </LocationProvider>
+      </LocationProvider>
+    </AuthProvider>
   );
 }
 

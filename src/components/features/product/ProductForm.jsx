@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { productAPI } from '../../../services/api';
+import { productAPI, categoryAPI, subCategoryAPI, skuAPI, masterAPI } from '../../../services/api';
 
 import ProductBasicInfo from './components/ProductBasicInfo';
 import ProductCategorization from './components/ProductCategorization';
@@ -7,10 +7,80 @@ import ProductMedia from './components/ProductMedia';
 import ProductTargets from './components/ProductTargets';
 import ProductSkuPricing from './components/ProductSkuPricing';
 import ProductSocialLinks from './components/ProductSocialLinks';
-
-import { PRODUCT_MASTER_DATA } from '../../../pages/product/mockData';
+import { Loader2 } from 'lucide-react';
 
 const ProductForm = ({ product, onSuccess }) => {
+    const [dynamicMasterData, setDynamicMasterData] = useState({
+        categories: [],
+        subCategories: {},
+        technicals: [],
+        crops: [],
+        insects: [],
+        fungus: [],
+        weeds: [],
+        skus: []
+    });
+    const [isLoadingData, setIsLoadingData] = useState(true);
+
+    React.useEffect(() => {
+        const loadMasterData = async () => {
+            try {
+                const [catsRes, subCatsRes, skusRes, cropsRes, insectsRes, fungusRes, weedsRes, technicalsRes] = await Promise.all([
+                    categoryAPI.getAll(),
+                    subCategoryAPI.getAll(),
+                    skuAPI.getAll(),
+                    masterAPI.getAllByType('crop'),
+                    masterAPI.getAllByType('insect'),
+                    masterAPI.getAllByType('fungus'),
+                    masterAPI.getAllByType('weed'),
+                    masterAPI.getAllByType('technical')
+                ]);
+
+                // Categories
+                const cats = Array.isArray(catsRes.data || catsRes) ? (catsRes.data || catsRes) : [];
+                const catNames = cats.map(c => c.categorie || c.name || c.categoryName).filter(Boolean);
+
+                // SubCategories
+                const subCats = Array.isArray(subCatsRes.data || subCatsRes) ? (subCatsRes.data || subCatsRes) : [];
+                const subCatMap = {};
+                subCats.forEach(sc => {
+                    const parent = sc.categorie || sc.category || sc.parentCategory;
+                    const name = sc.subCategorie || sc.name || sc.subCategoryName;
+                    if (parent && name) {
+                        if (!subCatMap[parent]) subCatMap[parent] = [];
+                        subCatMap[parent].push(name);
+                    }
+                });
+
+                // Technicals
+                const technicals = (technicalsRes.data || []).map(t => t.name);
+
+                // SKUs
+                const skusRaw = Array.isArray(skusRes.data || skusRes) ? (skusRes.data || skusRes) : [];
+                const formattedSkus = skusRaw.map(s => ({
+                    id: s._id || s.id,
+                    label: `${s.amount} ${s.unit} - ${s.packing}`
+                }));
+
+                setDynamicMasterData({
+                    categories: catNames,
+                    subCategories: subCatMap,
+                    technicals,
+                    crops: (cropsRes.data || []).map(c => c.name),
+                    insects: (insectsRes.data || []).map(i => i.name),
+                    fungus: (fungusRes.data || []).map(f => f.name),
+                    weeds: (weedsRes.data || []).map(w => w.name),
+                    skus: formattedSkus
+                });
+            } catch (e) {
+                console.error("Master Data Load Error", e);
+            } finally {
+                setIsLoadingData(false);
+            }
+        };
+        loadMasterData();
+    }, []);
+
     const [formData, setFormData] = useState(() => (product ? {
         productId: product.sku,
         category: product.category,
@@ -168,10 +238,19 @@ const ProductForm = ({ product, onSuccess }) => {
     const handleAddSocialLink = () => formData.socialLinks.length < 6 && setFormData(prev => ({ ...prev, socialLinks: [...prev.socialLinks, { id: Date.now(), platform: '', url: '' }] }));
     const handleRemoveSocialLink = (id) => setFormData(prev => ({ ...prev, socialLinks: prev.socialLinks.filter(l => l.id !== id) }));
 
+    if (isLoadingData) {
+        return (
+            <div className="flex flex-col items-center justify-center p-12 space-y-4">
+                <Loader2 className="h-10 w-10 animate-spin text-primary" />
+                <p className="text-muted-foreground font-medium">Loading Master Data...</p>
+            </div>
+        );
+    }
+
     return (
         <form className="space-y-10" onSubmit={handleSubmit}>
             <ProductBasicInfo formData={formData} errors={errors} handleChange={handleChange} handleBlur={handleBlur} />
-            <ProductCategorization formData={formData} errors={errors} handleChange={handleChange} handleBlur={handleBlur} masterData={PRODUCT_MASTER_DATA} />
+            <ProductCategorization formData={formData} errors={errors} handleChange={handleChange} handleBlur={handleBlur} masterData={dynamicMasterData} />
 
             <ProductMedia
                 images={images} setImages={setImages}
@@ -182,13 +261,13 @@ const ProductForm = ({ product, onSuccess }) => {
             <ProductTargets
                 formData={formData} setFormData={setFormData}
                 errors={errors} handleChange={handleChange} handleBlur={handleBlur}
-                masterData={PRODUCT_MASTER_DATA}
+                masterData={dynamicMasterData}
             />
 
             <ProductSkuPricing
                 skus={formData.skus} errors={errors.skus}
                 handleAddSku={handleAddSku} handleRemoveSku={handleRemoveSku} handleSkuChange={handleSkuChange}
-                masterData={PRODUCT_MASTER_DATA}
+                masterData={dynamicMasterData}
             />
 
             <ProductSocialLinks

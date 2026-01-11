@@ -8,11 +8,14 @@ import LocationModal from './components/LocationModal';
 import Pagination from '../../components/ui/Pagination';
 
 // API
-import { farmerAPI } from '../../services/api';
+import { farmerAPI, salesOfficerAPI, locationAPI } from '../../services/api';
 
 /**
  * LocationList - Master data for administrative locations
- * Extracts locations from Farmer data (No dedicated Location API)
+ * Extracts locations from:
+ * - All Farmers (address field)
+ * - All Employees (SalesOfficer, Manager, Area Manager, etc. - location field)
+ * Same locations are merged and count is incremented automatically
  */
 const LocationList = ({ level = 'state' }) => {
     // State
@@ -32,6 +35,7 @@ const LocationList = ({ level = 'state' }) => {
         district: '',
         tehsil: '',
         name: '',
+        postOffice: '',
         pincode: ''
     });
 
@@ -58,26 +62,22 @@ const LocationList = ({ level = 'state' }) => {
 
     const { title } = config[level] || config.state;
 
-    // ============ EXTRACT LOCATIONS FROM FARMERS ============
     const extractLocationsFromFarmers = useCallback((farmers) => {
         const locationMap = new Map();
         const statesSet = new Set();
-        const districtsMap = new Map(); // state -> districts
-        const tehsilsMap = new Map(); // district -> tehsils
-        const villagesMap = new Map(); // tehsil -> villages
+        const districtsMap = new Map();
+        const tehsilsMap = new Map();
+        const villagesMap = new Map();
         
-        farmers.forEach((farmer, index) => {
+        farmers.forEach((farmer) => {
             const addr = farmer.address || {};
             
-            // Skip if no address data
             if (!addr.state && !addr.district) return;
             
-            // Collect unique states
             if (addr.state) {
                 statesSet.add(addr.state);
             }
             
-            // Collect districts per state
             if (addr.state && addr.district) {
                 if (!districtsMap.has(addr.state)) {
                     districtsMap.set(addr.state, new Set());
@@ -85,7 +85,6 @@ const LocationList = ({ level = 'state' }) => {
                 districtsMap.get(addr.state).add(addr.district);
             }
             
-            // Collect tehsils per district
             if (addr.district && addr.tehsil) {
                 if (!tehsilsMap.has(addr.district)) {
                     tehsilsMap.set(addr.district, new Set());
@@ -93,7 +92,6 @@ const LocationList = ({ level = 'state' }) => {
                 tehsilsMap.get(addr.district).add(addr.tehsil);
             }
             
-            // Collect villages per tehsil
             if (addr.tehsil && (addr.village || addr.city)) {
                 if (!villagesMap.has(addr.tehsil)) {
                     villagesMap.set(addr.tehsil, new Set());
@@ -101,16 +99,16 @@ const LocationList = ({ level = 'state' }) => {
                 villagesMap.get(addr.tehsil).add(addr.village || addr.city);
             }
             
-            // Create unique location entry
-            const key = `${addr.state}-${addr.district}-${addr.tehsil}-${addr.village || addr.city}`;
+            const key = `${(addr.state || '').toLowerCase()}|${(addr.district || '').toLowerCase()}|${(addr.tehsil || '').toLowerCase()}|${((addr.village || addr.city || '').toLowerCase())}|${(addr.postOffice || '').toLowerCase()}|${addr.pincode || ''}`;
             
             if (!locationMap.has(key) && (addr.state || addr.district)) {
                 locationMap.set(key, {
-                    id: `loc-${index}-${Date.now()}`,
+                    id: `loc-farmer-${farmer._id || Date.now()}`,
                     state: addr.state || '',
                     district: addr.district || '',
                     tehsil: addr.tehsil || '',
                     name: addr.village || addr.city || '',
+                    postOffice: addr.postOffice || '',
                     pincode: addr.pincode || '',
                     count: 1,
                     status: 'Active',
@@ -122,10 +120,8 @@ const LocationList = ({ level = 'state' }) => {
             }
         });
         
-        // Convert to arrays for dropdowns
         const states = Array.from(statesSet).sort();
         
-        // Store maps for dynamic filtering
         return {
             locations: Array.from(locationMap.values()),
             states,
@@ -135,34 +131,142 @@ const LocationList = ({ level = 'state' }) => {
         };
     }, []);
 
-    // ============ FETCH DATA ============
+    const extractLocationsFromSalesOfficers = useCallback((salesOfficers) => {
+        const locationMap = new Map();
+        const statesSet = new Set();
+        const districtsMap = new Map();
+        const tehsilsMap = new Map();
+        const villagesMap = new Map();
+        
+        salesOfficers.forEach((officer) => {
+            const loc = officer.location || {};
+            
+            if (!loc.state && !loc.district) return;
+            
+            if (loc.state) {
+                statesSet.add(loc.state);
+            }
+            
+            if (loc.state && loc.district) {
+                if (!districtsMap.has(loc.state)) {
+                    districtsMap.set(loc.state, new Set());
+                }
+                districtsMap.get(loc.state).add(loc.district);
+            }
+            
+            if (loc.district && loc.tehsil) {
+                if (!tehsilsMap.has(loc.district)) {
+                    tehsilsMap.set(loc.district, new Set());
+                }
+                tehsilsMap.get(loc.district).add(loc.tehsil);
+            }
+            
+            if (loc.tehsil && loc.city) {
+                if (!villagesMap.has(loc.tehsil)) {
+                    villagesMap.set(loc.tehsil, new Set());
+                }
+                villagesMap.get(loc.tehsil).add(loc.city);
+            }
+            
+            const key = `${(loc.state || '').toLowerCase()}|${(loc.district || '').toLowerCase()}|${(loc.tehsil || '').toLowerCase()}|${(loc.city || '').toLowerCase()}|${(loc.postOffice || '').toLowerCase()}|${loc.pincode || ''}`;
+            
+            if (!locationMap.has(key) && (loc.state || loc.district)) {
+                locationMap.set(key, {
+                    id: `loc-officer-${officer._id || Date.now()}`,
+                    state: loc.state || '',
+                    district: loc.district || '',
+                    tehsil: loc.tehsil || '',
+                    name: loc.city || '',
+                    postOffice: loc.postOffice || '',
+                    pincode: loc.pincode || '',
+                    count: 1,
+                    status: 'Active',
+                    firstAdded: officer.createdAt || new Date().toISOString()
+                });
+            } else if (locationMap.has(key)) {
+                const existing = locationMap.get(key);
+                existing.count++;
+            }
+        });
+        
+        const states = Array.from(statesSet).sort();
+        
+        return {
+            locations: Array.from(locationMap.values()),
+            states,
+            districtsMap,
+            tehsilsMap,
+            villagesMap
+        };
+    }, []);
+
+    const mergeLocationData = useCallback((farmerData, officerData) => {
+        const mergedMap = new Map();
+        const statesSet = new Set();
+        const districtsMap = new Map();
+        const tehsilsMap = new Map();
+        const villagesMap = new Map();
+        
+        [...farmerData.locations, ...officerData.locations].forEach((loc) => {
+            const key = `${(loc.state || '').toLowerCase()}|${(loc.district || '').toLowerCase()}|${(loc.tehsil || '').toLowerCase()}|${(loc.name || '').toLowerCase()}|${(loc.postOffice || '').toLowerCase()}|${loc.pincode || ''}`;
+            
+            if (!mergedMap.has(key)) {
+                mergedMap.set(key, { ...loc });
+                if (loc.state) statesSet.add(loc.state);
+                if (loc.state && loc.district) {
+                    if (!districtsMap.has(loc.state)) districtsMap.set(loc.state, new Set());
+                    districtsMap.get(loc.state).add(loc.district);
+                }
+                if (loc.district && loc.tehsil) {
+                    if (!tehsilsMap.has(loc.district)) tehsilsMap.set(loc.district, new Set());
+                    tehsilsMap.get(loc.district).add(loc.tehsil);
+                }
+                if (loc.tehsil && loc.name) {
+                    if (!villagesMap.has(loc.tehsil)) villagesMap.set(loc.tehsil, new Set());
+                    villagesMap.get(loc.tehsil).add(loc.name);
+                }
+            } else {
+                const existing = mergedMap.get(key);
+                existing.count += loc.count || 1;
+            }
+        });
+        
+        return {
+            locations: Array.from(mergedMap.values()),
+            states: Array.from(statesSet).sort(),
+            districtsMap,
+            tehsilsMap,
+            villagesMap
+        };
+    }, []);
+
     const fetchLocations = useCallback(async () => {
         try {
             setIsLoading(true);
             setError(null);
-            console.log("📍 Fetching locations from farmers...");
 
-            // Fetch all farmers
-            const farmersRes = await farmerAPI.getAll();
-            const farmers = farmersRes?.data || farmersRes || [];
+            const [farmersRes, officersRes] = await Promise.all([
+                farmerAPI.getAll({ params: { includeBlocked: 'true' } }).catch(() => ({ data: [] })),
+                salesOfficerAPI.getAll().catch(() => ({ response: [], data: [] }))
+            ]);
             
-            console.log("👨‍🌾 Farmers fetched:", farmers.length);
+            const farmers = farmersRes?.data || farmersRes || [];
+            const officers = officersRes?.response || officersRes?.data || officersRes || [];
+            
             setAllFarmers(farmers);
             
-            // Extract locations
-            const extracted = extractLocationsFromFarmers(farmers);
+            const farmerLocations = extractLocationsFromFarmers(farmers);
+            const officerLocations = extractLocationsFromSalesOfficers(officers);
+            const merged = mergeLocationData(farmerLocations, officerLocations);
             
-            setLocations(extracted.locations);
+            setLocations(merged.locations);
             setDropdownOptions(prev => ({
                 ...prev,
-                states: extracted.states,
-                _districtsMap: extracted.districtsMap,
-                _tehsilsMap: extracted.tehsilsMap,
-                _villagesMap: extracted.villagesMap
+                states: merged.states,
+                _districtsMap: merged.districtsMap,
+                _tehsilsMap: merged.tehsilsMap,
+                _villagesMap: merged.villagesMap
             }));
-            
-            console.log("📍 Locations extracted:", extracted.locations.length);
-            console.log("🗺️ States found:", extracted.states);
             
         } catch (err) {
             console.error("🔥 Fetch Error:", err);
@@ -171,7 +275,7 @@ const LocationList = ({ level = 'state' }) => {
         } finally {
             setIsLoading(false);
         }
-    }, [extractLocationsFromFarmers]);
+    }, [extractLocationsFromFarmers, extractLocationsFromSalesOfficers, mergeLocationData]);
 
     // Dynamic dropdown filters
     const getDistrictsForState = useCallback((state) => {
@@ -254,6 +358,7 @@ const LocationList = ({ level = 'state' }) => {
             (item.district || '').toLowerCase().includes(searchLower) ||
             (item.tehsil || '').toLowerCase().includes(searchLower) ||
             (item.name || '').toLowerCase().includes(searchLower) ||
+            (item.postOffice || '').toLowerCase().includes(searchLower) ||
             (item.pincode || '').toLowerCase().includes(searchLower)
         );
     });
@@ -303,6 +408,7 @@ const LocationList = ({ level = 'state' }) => {
             district: item.district || '',
             tehsil: item.tehsil || '',
             name: item.name || '',
+            postOffice: item.postOffice || '',
             pincode: item.pincode || ''
         });
         
@@ -342,12 +448,46 @@ const LocationList = ({ level = 'state' }) => {
         if (!item) return;
         
         const newStatus = item.status === 'Active' ? 'Blocked' : 'Active';
+        const confirmMessage = newStatus === 'Blocked' 
+            ? `Are you sure you want to block this location?\n\nThis will block ALL users (farmers and employees) from this location:\n- State: ${item.state}\n- District: ${item.district}\n- Post Office: ${item.postOffice || 'N/A'}\n- Pincode: ${item.pincode}\n\nAll affected users will not be able to use the application.`
+            : `Are you sure you want to unblock this location?\n\nThis will unblock all users from this location.`;
         
-        // Local state only (no backend API)
-        setLocations(prev => prev.map(l => 
-            l.id === id ? { ...l, status: newStatus } : l
-        ));
-        console.log("✅ Status toggled:", id, newStatus);
+        if (!window.confirm(confirmMessage)) return;
+        
+        try {
+            setIsSubmitting(true);
+            
+            const response = await locationAPI.toggleStatus({
+                state: item.state,
+                district: item.district,
+                tehsil: item.tehsil,
+                village: item.name,
+                postOffice: item.postOffice,
+                pincode: item.pincode,
+                status: newStatus
+            });
+            
+            if (response.success) {
+                setLocations(prev => prev.map(l => 
+                    l.id === id ? { ...l, status: newStatus } : l
+                ));
+                
+                alert(`Location ${newStatus === 'Blocked' ? 'blocked' : 'unblocked'} successfully!\n\nAffected users:\n- Farmers: ${response.data.farmersBlocked}\n- Employees: ${response.data.officersBlocked}\n- Total: ${response.data.totalAffected}`);
+            } else {
+                alert('Failed to update location status. Please try again.');
+            }
+        } catch (error) {
+            console.error("🔥 Toggle Error:", error);
+            if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+                alert('Request timeout. The operation is taking longer than expected. Please check your connection and try again.');
+            } else if (error.response?.status === 404) {
+                alert('API endpoint not found. Please ensure the backend server is running and restarted.');
+            } else {
+                alert(error.response?.data?.message || error.message || 'Failed to update location status. Please try again.');
+            }
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const handleSubmit = async (e) => {
@@ -391,6 +531,7 @@ const LocationList = ({ level = 'state' }) => {
             district: '',
             tehsil: '',
             name: '',
+            postOffice: '',
             pincode: ''
         });
         setDropdownOptions(prev => ({
@@ -428,7 +569,7 @@ const LocationList = ({ level = 'state' }) => {
                         Location Management
                     </h1>
                     <p className="text-muted-foreground font-medium">
-                        Locations extracted from farmer data • {allFarmers.length} farmers
+                        Locations extracted from farmer and employee data • {allFarmers.length} farmers
                     </p>
                 </div>
                 <div className="flex gap-3">
@@ -439,7 +580,7 @@ const LocationList = ({ level = 'state' }) => {
                         <RefreshCw size={18} />
                         Refresh
                     </button>
-                    <button
+                    {/* <button
                         onClick={() => {
                             setEditingItem(null);
                             resetForm();
@@ -449,7 +590,7 @@ const LocationList = ({ level = 'state' }) => {
                     >
                         <Plus size={20} />
                         Add New Location
-                    </button>
+                    </button> */}
                 </div>
             </div>
 

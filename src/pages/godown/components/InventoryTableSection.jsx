@@ -79,17 +79,17 @@ const InventoryTableSection = ({
                         <button
                             onClick={(e) => {
                                 e.stopPropagation();
-                                setActiveActionMenu(activeActionMenu === row.id ? null : row.id);
+                                setActiveActionMenu(activeActionMenu === (row._id || row.id) ? null : (row._id || row.id));
                             }}
                             className={cn(
                                 "p-1.5 rounded-md transition-all",
-                                activeActionMenu === row.id ? "bg-primary text-white shadow-lg" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                                activeActionMenu === (row._id || row.id) ? "bg-primary text-white shadow-lg" : "text-muted-foreground hover:bg-muted hover:text-foreground"
                             )}
                         >
                             <MoreVertical size={16} />
                         </button>
 
-                        {activeActionMenu === row.id && (
+                        {activeActionMenu === (row._id || row.id) && (
                             <>
                                 <div
                                     className="fixed inset-0 z-[40]"
@@ -112,7 +112,7 @@ const InventoryTableSection = ({
                                     <button
                                         onClick={(e) => {
                                             e.stopPropagation();
-                                            alert('Detailed Audit for ' + row.id);
+                                            alert('Detailed Audit for ' + (row._id || row.id));
                                             setActiveActionMenu(null);
                                         }}
                                         className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-bold text-foreground hover:bg-primary/5 hover:text-primary transition-colors text-left"

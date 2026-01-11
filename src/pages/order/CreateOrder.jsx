@@ -10,8 +10,7 @@ import { PaymentSelection } from '../../components/shared/PaymentSelection';
 import TRDetailModal from './components/TRDetailModal';
 import ProductBrowseModal from './components/ProductBrowseModal';
 import AutoLocationCapture from '../../components/shared/AutoLocationCapture';
-import { MOCK_FARMERS_FOR_ORDER, MOCK_PRODUCTS_FOR_ORDER } from './orderMockData';
-import API, { farmerAPI, productAPI, orderAPI } from '../../services/api';
+import { farmerAPI, productAPI, orderAPI, cartAPI } from '../../services/api';
 
 const getMinDeliveryDate = (baseDate, urgent) => {
     const date = new Date(baseDate);
@@ -40,8 +39,8 @@ const CreateOrder = () => {
     const [searchResult, setSearchResult] = useState(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
-    const [farmers, setFarmers] = useState(MOCK_FARMERS_FOR_ORDER);
-    const [products, setProducts] = useState(MOCK_PRODUCTS_FOR_ORDER);
+    const [farmers, setFarmers] = useState([]);
+    const [products, setProducts] = useState([]);
 
     useEffect(() => {
         fetchData();
@@ -56,41 +55,51 @@ const CreateOrder = () => {
 
             if (farmersRes.status === 'fulfilled') {
                 const farmersData = farmersRes.value?.data || farmersRes.value || [];
-                if (Array.isArray(farmersData) && farmersData.length > 0) {
+                if (Array.isArray(farmersData)) {
                     const mappedFarmers = farmersData.map(f => ({
                         id: f._id || f.id,
                         name: f.farmerName || f.name,
                         mobile: f.mobileNumber || f.mobile,
-                        village: f.address?.village || '',
+                        village: f.address?.village || f.address?.city || '',
                         district: f.address?.district || '',
                         state: f.address?.state || '',
                         crops: f.crops || [],
-                        sizeOfLand: f.sizeOfLand || ''
+                        sizeOfLand: f.sizeOfLand || '',
+                        address: f.address?.fullAddress || '',
+                        reference: f.reference || 'Admin'
                     }));
                     setFarmers(mappedFarmers);
                     console.log("✅ Farmers for order loaded:", mappedFarmers.length);
+                } else {
+                    setFarmers([]);
                 }
+            } else {
+                setFarmers([]);
             }
 
             if (productsRes.status === 'fulfilled') {
                 const productsData = productsRes.value?.data || productsRes.value || [];
-                if (Array.isArray(productsData) && productsData.length > 0) {
+                if (Array.isArray(productsData)) {
                     const mappedProducts = productsData.map(p => ({
                         id: p._id || p.productId || p.id,
                         name: p.productName || p.name,
                         category: p.productCategory || p.category,
                         technical: p.technicalName || '',
-                        image: p.productImages?.[0] || '',
+                        image: p.productImages?.[0] || p.productImages || '',
                         skus: (p.skuPacking || []).map((sku, idx) => ({
-                            id: `${p._id}-sku-${idx}`,
-                            name: `${sku.sku} - ${sku.packingSize}${sku.unit}`,
-                            price: p.pricing?.displayPriceWithGst || p.pricing?.mrpWithGst || 0,
-                            gst: p.pricing?.taxPercent || 18
+                            id: `${p._id || p.id}-sku-${idx}`,
+                            name: `${sku.sku || ''} - ${sku.packingSize || ''}${sku.unit || ''}`,
+                            price: p.pricing?.displayPriceWithGst || p.pricing?.mrpWithGst || sku.price || 0,
+                            gst: p.pricing?.taxPercent || sku.gst || 18
                         }))
                     }));
                     setProducts(mappedProducts);
                     console.log("✅ Products for order loaded:", mappedProducts.length);
+                } else {
+                    setProducts([]);
                 }
+            } else {
+                setProducts([]);
             }
         } catch (error) {
             console.error("❌ Failed to fetch data:", error);
@@ -114,21 +123,73 @@ const CreateOrder = () => {
         if (!deliveryDate || deliveryDate < minDate) setDeliveryDate(minDate);
     };
 
-    const handleFarmerSearch = (e) => {
-        const val = e.target.value;
+    const handleFarmerSearch = async (e) => {
+        const val = e.target.value.replace(/\D/g, '');
         setSearchMobile(val);
 
         if (val.length === 10) {
-            const farmer = farmers.find(f => f.mobile === val);
-            if (farmer) setSearchResult({ type: 'match', data: farmer });
-            else setSearchResult({ type: 'no-match' });
+            const farmer = farmers.find(f => {
+                const mobile = f.mobile?.replace(/\D/g, '') || '';
+                return mobile === val || mobile.endsWith(val) || val.endsWith(mobile);
+            });
+
+            if (farmer) {
+                setSearchResult({ type: 'match', data: farmer });
+            } else {
+                try {
+                    const searchRes = await farmerAPI.getAll({ params: { mobile: val } });
+                    const searchData = searchRes?.data || searchRes || [];
+                    const foundFarmer = Array.isArray(searchData)
+                        ? searchData.find(f => {
+                            const mobile = (f.mobileNumber || f.mobile || '').replace(/\D/g, '');
+                            return mobile === val;
+                        })
+                        : null;
+
+                    if (foundFarmer) {
+                        const mappedFarmer = {
+                            id: foundFarmer._id || foundFarmer.id,
+                            name: foundFarmer.farmerName || foundFarmer.name,
+                            mobile: foundFarmer.mobileNumber || foundFarmer.mobile,
+                            village: foundFarmer.address?.village || '',
+                            district: foundFarmer.address?.district || '',
+                            state: foundFarmer.address?.state || '',
+                            crops: foundFarmer.crops || [],
+                            sizeOfLand: foundFarmer.sizeOfLand || '',
+                            reference: foundFarmer.reference || 'Admin'
+                        };
+                        setSearchResult({ type: 'match', data: mappedFarmer });
+                    } else {
+                        setSearchResult({ type: 'no-match' });
+                    }
+                } catch (error) {
+                    console.error("Search error:", error);
+                    setSearchResult({ type: 'no-match' });
+                }
+            }
+        } else if (val.length > 0 && val.length < 10) {
+            const matchingFarmers = farmers.filter(f => {
+                const mobile = f.mobile?.replace(/\D/g, '') || '';
+                return mobile.includes(val);
+            });
+
+            if (matchingFarmers.length > 0) {
+                setSearchResult({ type: 'multiple', data: matchingFarmers });
+            } else {
+                setSearchResult(null);
+            }
         } else {
             setSearchResult(null);
         }
     };
 
-    const addProductToOrder = (product, sku) => {
-        setOrderItems(prev => [...prev, {
+    const addProductToOrder = async (product, sku) => {
+        if (!selectedFarmer) {
+            alert('Please select a farmer first.');
+            return;
+        }
+
+        const newItem = {
             id: Date.now() + Math.random(),
             productId: product.id,
             productName: product.name,
@@ -137,15 +198,52 @@ const CreateOrder = () => {
             quantity: 1,
             basePrice: sku.price,
             gstRate: sku.gst
-        }]);
-        setIsProductModalOpen(false);
+        };
+
+        try {
+            await cartAPI.addToCart({
+                farmerId: selectedFarmer.id || selectedFarmer._id,
+                productId: product.id,
+                quantity: 1
+            });
+            setOrderItems(prev => [...prev, newItem]);
+            setIsProductModalOpen(false);
+        } catch (error) {
+            console.error('Failed to add to cart:', error);
+            alert(error.response?.data?.message || 'Failed to add product to cart. Please try again.');
+        }
     };
 
-    const updateItem = (id, field, value) => {
-        setOrderItems(prev => prev.map(item => item.id === id ? { ...item, [field]: value } : item));
+    const updateItem = async (id, field, value) => {
+        const updatedItems = orderItems.map(item => {
+            if (item.id === id) {
+                const updated = { ...item, [field]: value };
+                if (field === 'quantity' && selectedFarmer) {
+                    cartAPI.updateQuantity({
+                        farmerId: selectedFarmer.id || selectedFarmer._id,
+                        productId: item.productId,
+                        quantity: value
+                    }).catch(err => console.error('Failed to update cart:', err));
+                }
+                return updated;
+            }
+            return item;
+        });
+        setOrderItems(updatedItems);
     };
 
-    const removeItem = (id) => {
+    const removeItem = async (id) => {
+        const itemToRemove = orderItems.find(item => item.id === id);
+        if (itemToRemove && selectedFarmer) {
+            try {
+                await cartAPI.removeItem({
+                    farmerId: selectedFarmer.id || selectedFarmer._id,
+                    productId: itemToRemove.productId
+                });
+            } catch (error) {
+                console.error('Failed to remove from cart:', error);
+            }
+        }
         setOrderItems(prev => prev.filter(item => item.id !== id));
     };
 
@@ -175,16 +273,25 @@ const CreateOrder = () => {
         if (!selectedFarmer) return alert('Please select a farmer.');
         if (orderItems.length === 0) return alert('Please add at least one product.');
 
-        const apiPayload = {
-            farmerId: selectedFarmer.id || selectedFarmer._id,
-            selectedProductIds: orderItems.map(item => item.productId),
-            paymentMethod: paymentMode.toLowerCase(),
-            utrId: trData.id || "",
-            location: currentLocation.address || "Unknown Location"
-        };
+        const farmerId = selectedFarmer.id || selectedFarmer._id;
+        const selectedProductIds = orderItems.map(item => item.productId);
 
         try {
             setIsSubmitting(true);
+
+            // No need to loop and re-add to cart here, items are already in cart via addProductToOrder or updateItem callbacks
+
+            const locationString = [selectedFarmer?.village, selectedFarmer?.district].filter(Boolean).join(', ') || 'Unknown Location';
+
+            const apiPayload = {
+                farmerId: farmerId,
+                selectedProductIds: selectedProductIds,
+                paymentMethod: paymentMode.toLowerCase(),
+                utrId: trData.id || "",
+                paidAmount: advancePaid || 0,
+                location: locationString
+            };
+
             console.log('📦 Creating Order...', apiPayload);
             await orderAPI.create(apiPayload);
             const statusLabel = paymentMode === 'Cash' ? 'New Order' : 'Payment Confirmation';
@@ -192,7 +299,7 @@ const CreateOrder = () => {
             navigate('/order/farmer');
         } catch (error) {
             console.error('❌ Order Creation Failed:', error);
-            alert('Failed to create order. Please try again.');
+            alert(error.response?.data?.message || 'Failed to create order. Please try again.');
         } finally {
             setIsSubmitting(false);
         }
@@ -232,7 +339,9 @@ const CreateOrder = () => {
                             setSearchMobile('');
                             setSearchResult(null);
                         }}
-                        onRegister={() => alert('Opening Comprehensive Farmer Registration...')}
+                        onRegister={() => {
+                            navigate('/farmer/list', { state: { openAddModal: true, returnTo: '/order/create' } });
+                        }}
                         contextName="Order"
                     />
                     <OrderScheduling

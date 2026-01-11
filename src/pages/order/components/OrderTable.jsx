@@ -26,22 +26,39 @@ const OrderTable = ({ orders = [], onOpenView, onPay, type = 'farmer' }) => {
                 <tbody className="divide-y divide-border">
                     {orders.length > 0 ? (
                         orders.map((order) => {
-                            const orderId = order._id || order.id || 'N/A';
+                            const orderId = order.orderId || order._id || order.id || 'N/A';
                             const farmerName = order.farmerName || order.farmer?.name || order.farmer || 'N/A';
                             const phone = order.farmerPhone || order.farmer?.phone || order.phone || 'N/A';
                             const officerName = order.salesOfficer?.name || order.officer || 'N/A';
                             const officerDesignation = order.salesOfficer?.designation || order.officerDesignation || 'Sales Officer';
                             const managerName = order.areaManager?.name || order.manager || 'N/A';
+                            let locationStr = '';
+                            if (typeof order.location === 'string' && order.location) {
+                                locationStr = order.location;
+                            } else if (order.location?.address || order.location?.fullAddress) {
+                                locationStr = order.location.address || order.location.fullAddress;
+                            } else if (order.farmerId?.address) {
+                                const addr = order.farmerId.address;
+                                const parts = [
+                                    addr.village || addr.city,
+                                    addr.tehsil,
+                                    addr.district,
+                                    addr.state
+                                ].filter(Boolean);
+                                locationStr = parts.length > 0 ? parts.join(', ') : 'N/A';
+                            } else {
+                                locationStr = 'N/A';
+                            }
                             const lat = order.location?.lat || order.lat;
                             const lng = order.location?.lng || order.lng;
                             const orderDate = order.createdAt ? new Date(order.createdAt).toLocaleDateString() : (order.date || 'N/A');
                             const deliveryDate = order.deliveryDate ? new Date(order.deliveryDate).toLocaleDateString() : null;
-                            const itemCount = order.products?.length || (Array.isArray(order.items) ? order.items.length : order.items) || 0;
-                            const amount = Number(order.totalAmount || order.amount || 0);
-                            const advance = Number(order.advancePayment || order.advance || 0);
-                            const remaining = Number(order.remainingAmount || order.remaining || (amount - advance));
-                            const status = order.status || 'Pending';
-                            const statusColor = getStatusColor(status);
+                            const itemCount = order.products || (Array.isArray(order.items) ? order.items.length : (order.items || 0));
+                            const amount = Number(order.totalPrice || order.totalAmount || order.total || order.amount || 0);
+                            const advance = Number(order.paidAmount || order.paid || order.advancePayment || order.advance || 0);
+                            const remaining = Number(order.remainingAmount || order.remaining || Math.max(0, amount - advance));
+                            const status = order.status || order.orderStatus || 'Pending';
+                            const statusColor = order.statusColor || getStatusColor(status);
 
                             return (
                                 <tr key={orderId} className="hover:bg-muted/10 transition-colors group">
@@ -57,7 +74,17 @@ const OrderTable = ({ orders = [], onOpenView, onPay, type = 'farmer' }) => {
                                         ) : (
                                             <>
                                                 <div className="text-sm font-black text-foreground uppercase tracking-tight">{farmerName}</div>
-                                                <div className="text-[10px] text-muted-foreground font-mono">{phone}</div>
+                                                <div className="flex items-center gap-2 mt-1">
+                                                    <div className="text-[10px] text-muted-foreground font-mono">{phone}</div>
+                                                    <span className={cn(
+                                                        "px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-tighter border",
+                                                        order.farmerType === 'Self' ? "bg-blue-50 text-blue-600 border-blue-100" :
+                                                            order.farmerType === 'Admin' ? "bg-amber-50 text-amber-600 border-amber-100" :
+                                                                "bg-emerald-50 text-emerald-600 border-emerald-100"
+                                                    )}>
+                                                        Ref: {order.farmerType || 'Admin'}
+                                                    </span>
+                                                </div>
                                             </>
                                         )}
                                     </td>
@@ -79,6 +106,10 @@ const OrderTable = ({ orders = [], onOpenView, onPay, type = 'farmer' }) => {
                                                 <MapPin size={14} className="group-hover:scale-110 transition-transform" />
                                                 View Map
                                             </a>
+                                        ) : locationStr && locationStr !== 'N/A' ? (
+                                            <span className="text-[10px] font-black text-foreground/70 uppercase tracking-widest max-w-[150px] truncate" title={locationStr}>
+                                                {locationStr}
+                                            </span>
                                         ) : (
                                             <span className="text-[10px] font-black text-muted-foreground/50 uppercase italic tracking-widest">N/A</span>
                                         )}

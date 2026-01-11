@@ -4,14 +4,46 @@ import { cn } from '../../../lib/utils';
 import Card from '../../../components/ui/Card';
 
 const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
-    const currentTarget = parseInt(employee.stats.salesTarget);
+    const currentTarget = parseInt(employee.stats.salesTarget) || 0;
+    const [currentDate, setCurrentDate] = React.useState(new Date()); // Defaults to today
+
+    // 1. Process Attendance Data
+    const getDaysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
+    const totalDays = getDaysInMonth(currentDate.getFullYear(), currentDate.getMonth());
+
+    const calendarDays = Array.from({ length: totalDays }, (_, i) => {
+        const dayNum = i + 1;
+        const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+        // Find record. Assuming attendanceData has 'date' or 'createdAt'
+        const record = attendanceData.find(a => {
+            const rDate = new Date(a.date || a.createdAt);
+            return rDate.getDate() === dayNum && rDate.getMonth() === currentDate.getMonth() && rDate.getFullYear() === currentDate.getFullYear();
+        });
+        return {
+            day: dayNum,
+            status: record ? record.status : 'N/A' // N/A means no record (Absent or Holiday?)
+        };
+    });
+
+    const presentCount = attendanceData.filter(a => a.status === 'Present').length;
+    const leaveCount = attendanceData.filter(a => a.status === 'Leave').length; // Ensure 'Leave' matches DB status
+    const absentCount = attendanceData.filter(a => a.status === 'Absent').length;
+
+    // 2. Calculate Salary
+    // TODO: Fetch real Base Salary from Policy/Employee. Using 20,000 as default base.
+    const BASE_SALARY = 20000;
+    // Salary = (Base / TotalDays) * PresentDays
+    // Note: Usually Paid Leaves are also counted. For now, strictly 'Present'.
+    const dailyRate = BASE_SALARY / totalDays;
+    const currentSalary = Math.round(dailyRate * presentCount);
+
 
     const components = [
         { label: 'Basic Salary', icon: Award, achievement: currentTarget },
         { label: 'Incentive', icon: Zap, achievement: currentTarget },
         { label: 'Commission', icon: IndianRupee, achievement: currentTarget },
-        { label: 'Food Allowance', icon: Clock, achievement: parseInt(employee.stats.visitTarget) },
-        { label: 'Travel Allowance', icon: MapPin, achievement: parseInt(employee.stats.visitTarget) }
+        { label: 'Food Allowance', icon: Clock, achievement: parseInt(employee.stats.visitTarget) || 0 },
+        { label: 'Travel Allowance', icon: MapPin, achievement: parseInt(employee.stats.visitTarget) || 0 }
     ];
 
     return (
@@ -20,7 +52,7 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                 <div className="flex items-center gap-4">
                     <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
                         <IndianRupee size={20} className="text-primary" />
-                        Payroll Policy Status
+                        Payroll Status (Attendance Based)
                     </h3>
                 </div>
                 <button
@@ -106,11 +138,11 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                                 <IndianRupee size={16} />
                             </div>
                             <div>
-                                <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-800/70">Total Payout</p>
-                                <p className="text-lg font-black text-emerald-900 leading-tight">₹ 28,450</p>
+                                <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-800/70">Estimated Salary (Based on Present Days)</p>
+                                <p className="text-lg font-black text-emerald-900 leading-tight">₹ {currentSalary.toLocaleString()}</p>
                                 <p className="text-[9px] text-emerald-600 font-bold flex items-center gap-1">
                                     <TrendingUp size={10} />
-                                    +12% from last month
+                                    {presentCount} Days Present / {totalDays} Working Days
                                 </p>
                             </div>
                         </div>
@@ -128,11 +160,24 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                                 <Calendar size={20} className="text-primary" />
                                 Attendance
                             </h3>
-                            <p className="text-[10px] text-muted-foreground font-black uppercase tracking-widest text-left">December 2024</p>
+                            <p className="text-[10px] text-muted-foreground font-black uppercase tracking-widest text-left">
+                                {currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })}
+                            </p>
                         </div>
                         <div className="flex gap-1">
-                            <button className="p-1.5 hover:bg-muted rounded-lg transition-colors text-muted-foreground"><ChevronLeft size={16} /></button>
-                            <button className="p-1.5 hover:bg-muted rounded-lg transition-colors text-muted-foreground"><ChevronRight size={16} /></button>
+                            {/* Simple Navigation Logic */}
+                            <button
+                                onClick={() => setCurrentDate(new Date(currentDate.setMonth(currentDate.getMonth() - 1)))}
+                                className="p-1.5 hover:bg-muted rounded-lg transition-colors text-muted-foreground"
+                            >
+                                <ChevronLeft size={16} />
+                            </button>
+                            <button
+                                onClick={() => setCurrentDate(new Date(currentDate.setMonth(currentDate.getMonth() + 1)))}
+                                className="p-1.5 hover:bg-muted rounded-lg transition-colors text-muted-foreground"
+                            >
+                                <ChevronRight size={16} />
+                            </button>
                         </div>
                     </div>
 
@@ -140,7 +185,7 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                         {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => (
                             <div key={day} className="text-[9px] font-black text-muted-foreground/50 uppercase text-center py-2">{day}</div>
                         ))}
-                        {attendanceData.map((item, idx) => (
+                        {calendarDays.map((item, idx) => (
                             <div
                                 key={idx}
                                 className={cn(
@@ -148,10 +193,10 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                                     item.status === 'Present' ? "bg-emerald-50 text-emerald-700 hover:border-emerald-200" :
                                         item.status === 'Absent' ? "bg-rose-50 text-rose-700 hover:border-rose-200" :
                                             item.status === 'Leave' ? "bg-amber-50 text-amber-700 hover:border-amber-200" :
-                                                "bg-muted text-muted-foreground"
+                                                "bg-muted text-muted-foreground opacity-50"
                                 )}
                             >
-                                {idx + 1}
+                                {item.day}
                             </div>
                         ))}
                     </div>
@@ -160,15 +205,15 @@ const PayrollPolicySection = ({ employee, onViewRules, attendanceData }) => {
                         <div className="grid grid-cols-3 gap-2 text-[8px] font-black uppercase tracking-wider">
                             <div className="flex flex-col items-center p-2 rounded-lg bg-emerald-50 text-emerald-600 gap-1">
                                 <span>Present</span>
-                                <span className="text-base font-black">24</span>
+                                <span className="text-base font-black">{presentCount}</span>
                             </div>
                             <div className="flex flex-col items-center p-2 rounded-lg bg-rose-50 text-rose-600 gap-1">
                                 <span>Absent</span>
-                                <span className="text-base font-black">03</span>
+                                <span className="text-base font-black">{absentCount}</span>
                             </div>
                             <div className="flex flex-col items-center p-2 rounded-lg bg-amber-50 text-amber-600 gap-1">
                                 <span>Leave</span>
-                                <span className="text-base font-black">02</span>
+                                <span className="text-base font-black">{leaveCount}</span>
                             </div>
                         </div>
                     </div>

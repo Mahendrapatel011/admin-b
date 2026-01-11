@@ -31,7 +31,7 @@ const ProductTargets = ({ formData, setFormData, errors, handleChange, handleBlu
                     <div className="animate-in slide-in-from-top-2 duration-300">
                         <MultiSelect
                             label="Insect Targets"
-                            options={masterData.pests.insect}
+                            options={masterData.insects}
                             value={formData.insects}
                             onChange={(val) => setFormData({ ...formData, insects: val })}
                         />
@@ -42,7 +42,7 @@ const ProductTargets = ({ formData, setFormData, errors, handleChange, handleBlu
                     <div className="animate-in slide-in-from-top-2 duration-300">
                         <MultiSelect
                             label="Fungus Targets"
-                            options={masterData.pests.fungus}
+                            options={masterData.fungus}
                             value={formData.fungus}
                             onChange={(val) => setFormData({ ...formData, fungus: val })}
                         />
@@ -53,7 +53,7 @@ const ProductTargets = ({ formData, setFormData, errors, handleChange, handleBlu
                     <div className="animate-in slide-in-from-top-2 duration-300">
                         <MultiSelect
                             label="Weed Targets"
-                            options={masterData.pests.weed}
+                            options={masterData.weeds}
                             value={formData.weeds}
                             onChange={(val) => setFormData({ ...formData, weeds: val })}
                         />

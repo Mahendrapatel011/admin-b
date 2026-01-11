@@ -1,136 +1,232 @@
-import React, { useState } from 'react';
-import { useLocation, useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Users, CheckCircle, Clock, AlertCircle, Plus, Trash2, Search, Filter, Award, User, Briefcase, Phone, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Users, CheckCircle, Clock, AlertCircle, Plus, Trash2, Search, Award, User, Briefcase, Phone, ShieldCheck } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { MOCK_EMPLOYEES } from '../employee/mockData';
-import { MOCK_DESIGNATIONS } from '../employee/designationMockData';
 import Modal from '../../components/ui/Modal';
+import { teamAPI, employeeAPI, salesOfficerAPI, designationAPI } from '../../services/api';
 
 const TeamDetails = () => {
     const { id } = useParams();
-    const location = useLocation();
     const navigate = useNavigate();
 
-    // Get team data
-    const team = location.state?.team || {
-        id: id,
-        teamName: 'Alpha Sales Team',
-        handlerName: 'Vikram Singhania',
-        handlerId: 'M005',
-        handlerDesignation: 'RSM',
-        handlerMobile: '9988776655'
-    };
-
-    // Handler Member Object
-    const handlerMember = {
-        id: team.handlerId,
-        name: team.handlerName,
-        designation: team.handlerDesignation,
-        mobile: team.handlerMobile,
-        isHandler: true,
-        reportingTo: null
-    };
-
-    // State with 'reportingTo' logic
-    const [members, setMembers] = useState([
-        // Direct reports to Vikram (M005)
-        { id: 'E001', name: 'Rohan Gupta', designation: 'SDM', mobile: '9876543210', reportingTo: 'M005' },
-        { id: 'E002', name: 'Priya Sharma', designation: 'DDSM', mobile: '9876543211', reportingTo: 'M005' },
-
-        // Direct reports to Rohan (E001)
-        { id: 'E003', name: 'Amit Kumar', designation: 'BM', mobile: '9876543212', reportingTo: 'E001' },
-        { id: 'E004', name: 'Suresh Verma', designation: 'BM', mobile: '9876543213', reportingTo: 'E001' },
-
-        // Direct reports to Priya (E002)
-        { id: 'E005', name: 'Raj Singh', designation: 'SO', mobile: '9876543214', reportingTo: 'E002' },
-        { id: 'E006', name: 'Deepak Patel', designation: 'SO', mobile: '9876543215', reportingTo: 'E002' }
-    ]);
+    const [isLoading, setIsLoading] = useState(true);
+    const [team, setTeam] = useState(null);
+    const [members, setMembers] = useState([]);
+    const [designations, setDesignations] = useState([]);
 
     // Modal State
     const [addMemberContext, setAddMemberContext] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
+    const [availableEmployees, setAvailableEmployees] = useState([]);
     const [selectedMember, setSelectedMember] = useState(null);
 
-    // --- Access Control Simulation ---
-    const currentUser = { id: 'ADMIN123', role: 'Admin', name: 'System Admin' };
-    const canManageTeam = ['Admin', 'Sub-Admin'].includes(currentUser.role) || currentUser.id === team.handlerId;
+    // Current User Logic (Simplified for now - assumes Admin)
+    const canManageTeam = true;
 
-    const getDesignationLevel = (designationName) => {
-        const map = { 'Manager': 'RSM', 'Area Manager': 'AM', 'Sales Officer': 'SO', 'Technical Officer': 'SO' };
-        const normalized = map[designationName] || designationName;
-        const designation = MOCK_DESIGNATIONS.find(d => d.name === normalized);
-        return designation ? designation.level : 999;
+    // Load Data
+    useEffect(() => {
+        loadTeamData();
+        loadDesignations();
+    }, [id]);
+
+    const loadDesignations = async () => {
+        try {
+            const res = await designationAPI.getAll();
+            if (res.success) {
+                setDesignations(res.data || []);
+            }
+        } catch (error) {
+            console.error("Failed to load designations:", error);
+        }
     };
 
-    // Filter Logic
-    const availableEmployees = MOCK_EMPLOYEES.filter(emp => {
-        const managerLevel = addMemberContext ? getDesignationLevel(addMemberContext.managerDesignation) : 999;
-        const empLevel = getDesignationLevel(emp.designation);
-        const isJunior = empLevel > managerLevel;
-        const isNotInTeam = !members.find(m => m.id === emp.id) && emp.id !== team.handlerId;
-        const matchesSearch = emp.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            emp.designation.toLowerCase().includes(searchQuery.toLowerCase()) ||
-            (emp.mobile && emp.mobile.includes(searchQuery));
-        return isJunior && isNotInTeam && matchesSearch;
+    const loadTeamData = async () => {
+        setIsLoading(true);
+        try {
+            const res = await teamAPI.getById(id);
+            if (res.success) {
+                setTeam(res.data);
+                // Ensure members have necessary fields defaulted
+                setMembers(res.data.members || []);
+            }
+        } catch (error) {
+            console.error("Failed to load team:", error);
+            // navigate('/settings/team'); // valid id check?
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    // Load Available Employees for Adding
+    useEffect(() => {
+        if (addMemberContext) {
+            fetchEligibleEmployees();
+        }
+    }, [addMemberContext]);
+
+    const fetchEligibleEmployees = async () => {
+        try {
+            const res = await salesOfficerAPI.getAll();
+            if (res.success) {
+                const allEmps = res.response || res.data || [];
+
+                // Manager Context
+                const managerDesigName = addMemberContext.managerDesignation;
+                const managerLevel = designations.find(d => d.name === managerDesigName)?.level || 0;
+
+                // Filter: 
+                // 1. Not handler, Not in team
+                // 2. Hierarchy: Emp Level > Manager Level (Higher number = Lower Rank)
+                const filtered = allEmps.filter(emp => {
+                    const isHandler = emp._id === team.handler._id;
+                    const inTeam = members.find(m => m._id === emp._id);
+                    const isSelf = emp._id === addMemberContext.managerId;
+
+                    const empLevel = designations.find(d => d.name === emp.designation)?.level || 999;
+                    const isJunior = empLevel > managerLevel;
+
+                    return !isHandler && !inTeam && !isSelf && isJunior;
+                });
+
+                setAvailableEmployees(filtered);
+            }
+        } catch (error) {
+            console.error("Failed to fetch employees", error);
+        }
+    };
+
+    const handleConfirmAddMember = async () => {
+        if (!selectedMember || !addMemberContext) return;
+
+        try {
+            // 1. Update Employee Reporting Manager
+            await employeeAPI.updateById(selectedMember._id, {
+                reportingManager: addMemberContext.managerId
+            });
+
+            // 2. Add to Team
+            await teamAPI.addMember({
+                teamId: team._id,
+                employeeId: selectedMember._id
+            });
+
+            // Reload
+            loadTeamData();
+            setAddMemberContext(null);
+            setSelectedMember(null);
+            setSearchQuery('');
+            alert("Member added successfully!");
+
+        } catch (error) {
+            console.error("Add member failed:", error);
+            alert("Failed to add member.");
+        }
+    };
+
+    const handleRemoveMember = async (memberId) => {
+        if (!window.confirm("Are you sure you want to remove this member?")) return;
+        try {
+            // 1. Remove from Team
+            await teamAPI.removeMember({
+                teamId: team._id,
+                employeeId: memberId
+            });
+            // 2. Clear Reporting Manager? (Optional, maybe set to null or Team Handler if appropriate)
+            await employeeAPI.updateById(memberId, {
+                reportingManager: null // Or keep it? keeping it might be confusing if they leave team.
+            });
+
+            loadTeamData();
+        } catch (error) {
+            console.error("Remove member failed:", error);
+        }
+    };
+
+    // --- Dynamic Hierarchy Logic ---
+    // We need to display nodes that act as Managers (Leaders).
+    // The Handler is the Ultimate Leader.
+    // Any member who has subordinates (people reporting to them) is also a "Leader Node" in this view.
+
+    if (isLoading || !team) {
+        return <div className="p-10 text-center">Loading Team Details...</div>;
+    }
+
+    const handlerMember = {
+        _id: team.handler?._id,
+        name: team.handler?.name || 'Unknown',
+        designation: team.handler?.designation || 'Handler',
+        mobile: team.handler?.mobileNo || 'N/A',
+        isHandler: true,
+        reportingManager: null
+    };
+
+    // Find all distinct leaders (Handler + any member who is a reportingManager for someone in the team)
+    const distinctLeaderIds = new Set();
+    distinctLeaderIds.add(handlerMember._id); // Handler is always a leader
+
+    members.forEach(m => {
+        let rmId = m.reportingManager;
+        if (rmId && typeof rmId === 'object' && rmId._id) rmId = rmId._id;
+
+        if (rmId) {
+            const rmStr = rmId.toString();
+            const hStr = handlerMember._id ? handlerMember._id.toString() : '';
+
+            if (rmStr === hStr || members.find(mem => mem._id.toString() === rmStr)) {
+                distinctLeaderIds.add(rmStr);
+            }
+        }
     });
 
-    const handleConfirmAddMember = () => {
-        if (!selectedMember || !addMemberContext) return;
-        const newMember = { ...selectedMember, reportingTo: addMemberContext.managerId };
-        setMembers(prev => [...prev, newMember]);
-        setAddMemberContext(null);
-        setSearchQuery('');
-        setSelectedMember(null);
-    };
+    const teamSections = Array.from(distinctLeaderIds).map(leaderId => {
+        const lidStr = leaderId.toString();
+        const handlerIdStr = handlerMember._id ? handlerMember._id.toString() : '';
 
-    const handleRemoveMember = (memberId) => {
-        if (!canManageTeam) return;
-        setMembers(prev => prev.filter(m => m.id !== memberId && m.reportingTo !== memberId));
-    };
+        let leaderNode = lidStr === handlerIdStr ? handlerMember : members.find(m => m._id.toString() === lidStr);
+        if (!leaderNode) return null;
 
-    // --- Hierarchical Section Logic ---
-    // Rule: Anyone Senior to SO (Level 20) is a Leader. 
-    // SO (Level 20) is only a leader if they have reports.
-    const distinctLeaders = [
-        handlerMember,
-        ...members.filter(m => {
-            const level = getDesignationLevel(m.designation);
-            const hasReports = members.some(sub => sub.reportingTo === m.id);
-            // Level < 20 means Senior to SO (1-19)
-            return level < 20 || hasReports;
-        })
-    ];
+        const subordinates = members.filter(m => {
+            let rmId = m.reportingManager;
+            if (rmId && typeof rmId === 'object' && rmId._id) rmId = rmId._id;
+            return rmId && rmId.toString() === lidStr;
+        });
 
-    const teamSections = Array.from(new Set(distinctLeaders.map(l => l.id)))
-        .map(id => {
-            if (id === handlerMember.id) return handlerMember;
-            return members.find(m => m.id === id);
-        })
-        .filter(l => l)
-        .map(leader => ({
-            leader: leader,
-            subordinates: members.filter(m => m.reportingTo === leader.id)
-        }))
-        .sort((a, b) => getDesignationLevel(a.leader.designation) - getDesignationLevel(b.leader.designation));
+        return {
+            leader: leaderNode,
+            subordinates: subordinates
+        };
+    }).filter(s => s !== null);
 
+    // Sort sections: Handler first, then others
+    teamSections.sort((a, b) => {
+        if (a.leader.isHandler) return -1;
+        if (b.leader.isHandler) return 1;
+        return 0;
+    });
 
     const getRoleColor = (role) => {
         if (!role) return 'text-gray-600 bg-gray-50 border-gray-100';
-        if (role.toLowerCase().includes('gm') || role.toLowerCase().includes('rsm')) return 'text-purple-600 bg-purple-50 border-purple-100';
-        if (role.toLowerCase().includes('manager')) return 'text-indigo-600 bg-indigo-50 border-indigo-100';
-        if (role.toLowerCase().includes('so')) return 'text-emerald-600 bg-emerald-50 border-emerald-100';
+        const r = role.toLowerCase();
+        if (r.includes('manager')) return 'text-purple-600 bg-purple-50 border-purple-100';
+        if (r.includes('so') || r.includes('officer')) return 'text-emerald-600 bg-emerald-50 border-emerald-100';
         return 'text-blue-600 bg-blue-50 border-blue-100';
     };
 
     const stats = [
-        { title: 'Total Members', value: (members.length + 1).toString(), icon: Users, color: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-100' },
-        { title: 'Active Tasks', value: '45', icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50', border: 'border-emerald-100' },
-        { title: 'Pending Reviews', value: '8', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-100' },
-        { title: 'Issues', value: '3', icon: AlertCircle, color: 'text-rose-600', bg: 'bg-rose-50', border: 'border-rose-100' }
+        { title: 'Total Members', value: (members.length + 1).toString(), icon: Users, color: 'text-blue-600', bg: 'bg-blue-50' },
+        { title: 'Active', value: team.status || 'Active', icon: CheckCircle, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+        // { title: 'Pending Reviews', value: '0', icon: Clock, color: 'text-amber-600', bg: 'bg-amber-50' },
+        // { title: 'Issues', value: '0', icon: AlertCircle, color: 'text-rose-600', bg: 'bg-rose-50' }
     ];
 
+    const filteredEmployees = availableEmployees.filter(emp => {
+        const matches = (emp.name?.toLowerCase() || '').includes(searchQuery.toLowerCase()) ||
+            (emp.mobileNo || '').includes(searchQuery);
+        return matches;
+    });
+
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
             {/* Header Section */}
             <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                 <button
@@ -142,10 +238,10 @@ const TeamDetails = () => {
                 </button>
                 <div className="flex items-center gap-5">
                     <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary font-black text-2xl shadow-inner">
-                        {team.teamName.charAt(0)}
+                        {team.name.charAt(0)}
                     </div>
                     <div>
-                        <h1 className="text-2xl font-black text-foreground tracking-tight">{team.teamName}</h1>
+                        <h1 className="text-2xl font-black text-foreground tracking-tight">{team.name}</h1>
                         <p className="font-semibold text-muted-foreground mt-1">Structure & Reporting Lines</p>
                     </div>
                 </div>
@@ -168,7 +264,7 @@ const TeamDetails = () => {
                 ))}
             </div>
 
-            {/* TEAM SECTIONS - Original Design Style */}
+            {/* TEAM SECTIONS */}
             <div className="space-y-6">
                 <div className="flex items-end justify-between">
                     <div>
@@ -181,15 +277,15 @@ const TeamDetails = () => {
                 </div>
 
                 {teamSections.map((section) => (
-                    <div key={section.leader.id} className="relative bg-card border border-border rounded-2xl shadow-sm overflow-hidden p-6 pt-12">
-                        {/* Top Left Badge - Same Design as Before */}
+                    <div key={section.leader._id} className="relative bg-card border border-border rounded-2xl shadow-sm overflow-hidden p-6 pt-12">
+                        {/* Top Left Badge */}
                         <div className={cn(
                             "absolute top-0 left-0 px-4 py-2 rounded-br-2xl text-xs font-bold uppercase tracking-wider shadow-sm border-r border-b border-border/50",
-                            section.leader.id === team.handlerId ? "bg-primary text-primary-foreground" : getRoleColor(section.leader.designation)
+                            section.leader.isHandler ? "bg-primary text-primary-foreground" : getRoleColor(section.leader.designation)
                         )}>
                             <div className="flex items-center gap-2">
                                 <Users size={14} />
-                                {section.leader.id === team.handlerId ? 'Team Leadership (Main Node)' : `Team ${section.leader.name} (${section.leader.designation})`}
+                                {section.leader.isHandler ? 'Team Leadership (Main Node)' : `Team ${section.leader.name} (${section.leader.designation})`}
                             </div>
                         </div>
 
@@ -199,52 +295,49 @@ const TeamDetails = () => {
                             {/* 1. THE LEADER CARD */}
                             <div className={cn(
                                 "flex items-center justify-between p-4 border rounded-xl transition-all group relative overflow-hidden",
-                                section.leader.id === team.handlerId ? "bg-primary/5 border-primary/20 shadow-sm" : "bg-background border-border"
+                                section.leader.isHandler ? "bg-primary/5 border-primary/20 shadow-sm" : "bg-background border-border"
                             )}>
-                                {/* Badge */}
                                 <div className={cn(
                                     "absolute top-0 right-0 px-2 py-0.5 text-[10px] font-bold uppercase rounded-bl-lg",
-                                    section.leader.id === team.handlerId ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
+                                    section.leader.isHandler ? "bg-primary/20 text-primary" : "bg-muted text-muted-foreground"
                                 )}>
-                                    {section.leader.id === team.handlerId ? "Team Handler" : "Reporting Lead"}
+                                    {section.leader.isHandler ? "Team Handler" : "Reporting Lead"}
                                 </div>
 
                                 <div className="flex items-center gap-3">
                                     <div className={cn(
                                         "w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm",
-                                        section.leader.id === team.handlerId ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                                        section.leader.isHandler ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
                                     )}>
                                         {section.leader.name.charAt(0)}
                                     </div>
                                     <div>
                                         <div className="flex items-center gap-1.5">
                                             <p className="font-bold text-sm text-foreground">{section.leader.name}</p>
-                                            {section.leader.id === team.handlerId && <ShieldCheck size={12} className="text-primary" />}
+                                            {section.leader.isHandler && <ShieldCheck size={12} className="text-primary" />}
                                         </div>
                                         <p className="text-xs text-muted-foreground">{section.leader.designation}</p>
-                                        <p className="text-[10px] text-muted-foreground mt-0.5">{section.leader.mobile}</p>
+                                        <p className="text-[10px] text-muted-foreground mt-0.5">{section.leader.mobile || section.leader.mobileNo}</p>
                                     </div>
                                 </div>
 
                                 {/* Add Button for THIS Leader */}
-                                {canManageTeam && (
-                                    <button
-                                        onClick={() => setAddMemberContext({
-                                            managerId: section.leader.id,
-                                            managerName: section.leader.name,
-                                            managerDesignation: section.leader.designation
-                                        })}
-                                        className="p-2.5 bg-blue-700 text-white rounded-lg shadow-md hover:bg-blue-800 transition-all active:scale-95 z-10"
-                                        title="Add New Member"
-                                    >
-                                        <Plus size={20} />
-                                    </button>
-                                )}
+                                <button
+                                    onClick={() => setAddMemberContext({
+                                        managerId: section.leader._id,
+                                        managerName: section.leader.name,
+                                        managerDesignation: section.leader.designation
+                                    })}
+                                    className="p-2.5 bg-blue-700 text-white rounded-lg shadow-md hover:bg-blue-800 transition-all active:scale-95 z-10"
+                                    title="Add New Member"
+                                >
+                                    <Plus size={20} />
+                                </button>
                             </div>
 
-                            {/* 2. DIRECT REPORTS (Yellow Cards) */}
+                            {/* 2. DIRECT REPORTS */}
                             {section.subordinates.map(sub => (
-                                <div key={sub.id} className="flex items-center justify-between p-4 bg-yellow-50 border border-yellow-200 rounded-xl shadow-sm hover:shadow-md transition-all group relative">
+                                <div key={sub._id} className="flex items-center justify-between p-4 bg-yellow-50 border border-yellow-200 rounded-xl shadow-sm hover:shadow-md transition-all group relative">
                                     <div className="absolute top-0 right-0 px-2 py-0.5 bg-yellow-100 text-yellow-800 text-[10px] font-bold uppercase rounded-bl-lg">
                                         Direct Report
                                     </div>
@@ -256,19 +349,31 @@ const TeamDetails = () => {
                                         <div>
                                             <p className="font-bold text-sm text-foreground">{sub.name}</p>
                                             <p className="text-xs text-muted-foreground">{sub.designation}</p>
-                                            <p className="text-[10px] text-muted-foreground mt-0.5">{sub.mobile}</p>
+                                            <p className="text-[10px] text-muted-foreground mt-0.5">{sub.mobileNo}</p>
                                         </div>
                                     </div>
 
-                                    {canManageTeam && (
+                                    <div className="flex items-center gap-1">
                                         <button
-                                            onClick={() => handleRemoveMember(sub.id)}
-                                            className="p-2 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors opacity-0 group-hover:opacity-100"
+                                            onClick={() => setAddMemberContext({
+                                                managerId: sub._id,
+                                                managerName: sub.name,
+                                                managerDesignation: sub.designation
+                                            })}
+                                            className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                                            title="Add Team Under Member"
+                                        >
+                                            <Plus size={16} />
+                                        </button>
+
+                                        <button
+                                            onClick={() => handleRemoveMember(sub._id)}
+                                            className="p-2 text-rose-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                             title="Remove Member"
                                         >
                                             <Trash2 size={16} />
                                         </button>
-                                    )}
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -284,10 +389,9 @@ const TeamDetails = () => {
                     setSelectedMember(null);
                     setSearchQuery('');
                 }}
-                title={addMemberContext ? `Add Member under ${addMemberContext.managerName}` : "Add Member"}
+                title={addMemberContext ? `Add Member to ${addMemberContext.managerName}'s Team` : "Add Member"}
                 maxWidth="max-w-xl"
             >
-                {/* View 1: Search & List */}
                 {!selectedMember && addMemberContext && (
                     <div className="space-y-4">
                         <div className="bg-primary/5 p-3 rounded-lg border border-primary/10 flex items-center gap-3 mb-2">
@@ -304,7 +408,7 @@ const TeamDetails = () => {
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={16} />
                             <input
                                 type="text"
-                                placeholder="Search by Mobile Number or Name..."
+                                placeholder="Search by Name..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="w-full pl-9 pr-4 py-3 bg-background border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -313,9 +417,9 @@ const TeamDetails = () => {
                         </div>
 
                         <div className="max-h-[350px] overflow-y-auto space-y-2 pr-1 custom-scrollbar">
-                            {availableEmployees.map(emp => (
+                            {filteredEmployees.map(emp => (
                                 <div
-                                    key={emp.id}
+                                    key={emp._id}
                                     onClick={() => setSelectedMember(emp)}
                                     className="flex items-center justify-between p-3 border border-border rounded-xl hover:bg-muted/30 transition-all cursor-pointer group active:scale-[0.98]"
                                 >
@@ -327,8 +431,6 @@ const TeamDetails = () => {
                                             <p className="font-bold text-sm text-foreground group-hover:text-primary transition-colors">{emp.name}</p>
                                             <div className="flex items-center gap-2 mt-0.5">
                                                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{emp.designation}</span>
-                                                <span className="w-1 h-1 rounded-full bg-muted-foreground/40"></span>
-                                                <span className="text-[10px] text-muted-foreground font-medium">{emp.mobile}</span>
                                             </div>
                                         </div>
                                     </div>
@@ -337,9 +439,9 @@ const TeamDetails = () => {
                                     </div>
                                 </div>
                             ))}
-                            {availableEmployees.length === 0 && searchQuery && (
+                            {filteredEmployees.length === 0 && (
                                 <div className="text-center py-8">
-                                    <p className="text-sm text-muted-foreground">No eligible junior employees found.</p>
+                                    <p className="text-sm text-muted-foreground">No eligible employees found.</p>
                                 </div>
                             )}
                         </div>
@@ -354,40 +456,8 @@ const TeamDetails = () => {
                                 {selectedMember.name.charAt(0)}
                             </div>
                             <h3 className="text-xl font-black text-foreground">{selectedMember.name}</h3>
-                            <p className="text-sm text-muted-foreground font-medium mt-1">{selectedMember.id}</p>
+                            <p className="text-sm text-muted-foreground font-medium mt-1">{selectedMember._id}</p>
                         </div>
-
-                        <div className="space-y-4">
-                            {/* 3 Fields as Requested */}
-                            <div className="bg-background border border-border rounded-xl p-3 flex items-center gap-3">
-                                <div className="p-2 bg-muted rounded-lg text-muted-foreground">
-                                    <User size={18} />
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wider">Full Name</p>
-                                    <p className="font-medium text-sm text-foreground">{selectedMember.name}</p>
-                                </div>
-                            </div>
-                            <div className="bg-background border border-border rounded-xl p-3 flex items-center gap-3">
-                                <div className="p-2 bg-muted rounded-lg text-muted-foreground">
-                                    <Briefcase size={18} />
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wider">Designation</p>
-                                    <p className="font-medium text-sm text-foreground">{selectedMember.designation}</p>
-                                </div>
-                            </div>
-                            <div className="bg-background border border-border rounded-xl p-3 flex items-center gap-3">
-                                <div className="p-2 bg-muted rounded-lg text-muted-foreground">
-                                    <Phone size={18} />
-                                </div>
-                                <div>
-                                    <p className="text-[10px] font-bold uppercase text-muted-foreground tracking-wider">Mobile Number</p>
-                                    <p className="font-medium text-sm text-foreground">{selectedMember.mobile || 'N/A'}</p>
-                                </div>
-                            </div>
-                        </div>
-
                         <div className="flex gap-3 pt-2">
                             <button
                                 onClick={() => setSelectedMember(null)}

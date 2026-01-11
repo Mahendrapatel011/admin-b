@@ -9,7 +9,7 @@ import PersonalDetails from '../../shared/PersonalDetails';
 // BankDetails & IdentityDetails Removed
 import { useLocationContext } from '../../../context/LocationContext';
 import AutoLocationCapture from '../../shared/AutoLocationCapture'; // Import AutoLocationCapture
-import { farmerAPI } from '../../../services/api';
+import { farmerAPI, masterAPI } from '../../../services/api';
 
 // Standardized Select component for this form
 const Select = ({ label, icon: Icon, required, options = [], error, ...props }) => (
@@ -87,9 +87,21 @@ const AddFarmerForm = ({ onSubmit, onCancel, initialMobile = '', initialData = n
 
 
 
-    const MOCK_DATA = {
-        crops: ['Wheat', 'Mustard', 'Cotton', 'Bajra', 'Moong', 'Groundnut', 'Soybean', 'Chilli', 'Tomato']
-    };
+    const [crops, setCrops] = useState([]);
+
+    React.useEffect(() => {
+        const fetchCrops = async () => {
+            try {
+                const res = await masterAPI.getAllByType('crop');
+                if (res.success) {
+                    setCrops((res.data || []).map(c => c.name));
+                }
+            } catch (error) {
+                console.error("Failed to fetch crops", error);
+            }
+        };
+        fetchCrops();
+    }, []);
 
     const [errors, setErrors] = useState({});
 
@@ -167,9 +179,9 @@ const AddFarmerForm = ({ onSubmit, onCancel, initialMobile = '', initialData = n
     const handleSubmit = async (e) => {
         e.preventDefault();
 
-        // VALDIATION: Check Geo-Location
+        // VALIDATION: Check Geo-Location
         if (!capturedLocation || !capturedLocation.lat) {
-            alert("GPS Location is required! Please enable GPS to proceed.");
+            alert("GPS Location is required! Please:\n1. Enable GPS/Location services on your device\n2. Allow location access in browser settings\n3. Click the refresh button to retry capturing location");
             return;
         }
 
@@ -218,16 +230,26 @@ const AddFarmerForm = ({ onSubmit, onCancel, initialMobile = '', initialData = n
             // Record location usage (Live Tracking) - kept internal logic
             recordLocationUsage(formData);
 
-            await farmerAPI.createFarmer(apiPayload);
+            const formDataToSend = new FormData();
 
-            alert('Farmer Registered Successfully!');
-
-            // Include captured location in submission callback for UI updates
-            onSubmit?.({
-                ...formData,
-                profileImage: previewImage,
-                location: capturedLocation
+            Object.keys(apiPayload).forEach(key => {
+                if (key === 'address') {
+                    formDataToSend.append('address', JSON.stringify(apiPayload[key]));
+                } else if (key === 'crops') {
+                    formDataToSend.append('crops', JSON.stringify(apiPayload[key]));
+                } else if (apiPayload[key] !== null && apiPayload[key] !== undefined) {
+                    formDataToSend.append(key, apiPayload[key]);
+                }
             });
+
+            const response = await farmerAPI.create(formDataToSend);
+
+            if (response.success) {
+                alert('Farmer Registered Successfully!');
+                onSubmit?.();
+            } else {
+                throw new Error(response.message || 'Failed to register farmer');
+            }
 
         } catch (error) {
             console.error('Farmer Registration Failed:', error);
@@ -295,7 +317,7 @@ const AddFarmerForm = ({ onSubmit, onCancel, initialMobile = '', initialData = n
                     <MultiSelect
                         label="Crops"
                         placeholder="Search and select crops..."
-                        options={MOCK_DATA.crops}
+                        options={crops}
                         value={formData.selectedCrops}
                         onChange={(value) => {
                             setFormData(prev => ({ ...prev, selectedCrops: value }));

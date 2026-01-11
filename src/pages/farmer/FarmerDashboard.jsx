@@ -41,8 +41,8 @@ const FarmerDashboard = () => {
             const farmersData = Array.isArray(farmersRes) ? farmersRes : farmersRes?.data || [];
             setFarmers(farmersData);
 
-            const activeFarmers = farmersData.filter(f => f.status !== 'Inactive').length;
-            const inactiveFarmers = farmersData.filter(f => f.status === 'Inactive').length;
+            const activeFarmers = farmersData.filter(f => f.status !== 'Block' && f.status !== 'Inactive').length;
+            const inactiveFarmers = farmersData.filter(f => f.status === 'Block' || f.status === 'Inactive').length;
 
             const monthlyData = {};
             farmersData.forEach(f => {
@@ -86,9 +86,9 @@ const FarmerDashboard = () => {
             let totalPurchases = 0;
             try {
                 const ordersRes = await orderAPI.getAll();
-                const ordersData = Array.isArray(ordersRes) ? ordersRes : ordersRes?.data || [];
+                const ordersData = Array.isArray(ordersRes) ? ordersRes : ordersRes?.response || ordersRes?.data || [];
                 totalOrders = ordersData.length;
-                totalPurchases = ordersData.reduce((sum, o) => sum + (o.totalAmount || 0), 0);
+                totalPurchases = ordersData.reduce((sum, o) => sum + (o.totalPrice || o.totalAmount || 0), 0);
             } catch (e) {
                 console.warn("Could not fetch orders:", e);
             }
@@ -129,18 +129,28 @@ const FarmerDashboard = () => {
         }
     };
 
+    const calculateTrend = (current, previous) => {
+        if (!previous || previous === 0) return current > 0 ? '+100%' : '0%';
+        const change = ((current - previous) / previous) * 100;
+        return `${change >= 0 ? '+' : ''}${change.toFixed(0)}%`;
+    };
+
+    const previousMonthFarmers = monthlyGrowth.length > 1 ? monthlyGrowth[monthlyGrowth.length - 2].value : 0;
+    const currentMonthFarmers = monthlyGrowth.length > 0 ? monthlyGrowth[monthlyGrowth.length - 1].value : 0;
+    const farmerTrend = calculateTrend(currentMonthFarmers, previousMonthFarmers);
+
     const dashboardStats = [
         [
-            { label: 'Total Farmers', value: stats.totalFarmers.toString(), icon: Users, trend: '+12%', trendUp: true, color: 'text-primary', bg: 'bg-primary/10' },
-            { label: 'Active Farmers', value: stats.activeFarmers.toString(), icon: UserCheck, trend: '+8%', trendUp: true, color: 'text-emerald-600', bg: 'bg-emerald-50' },
-            { label: 'Inactive', value: stats.inactiveFarmers.toString(), icon: UserX, color: 'text-rose-600', bg: 'bg-rose-50' },
-            { label: 'This Month', value: monthlyGrowth.length > 0 ? monthlyGrowth[monthlyGrowth.length - 1].value.toString() : '0', icon: Calendar, trend: 'New', color: 'text-blue-600', bg: 'bg-blue-50' }
+            { label: 'Total Farmers', value: stats.totalFarmers.toString(), icon: Users, trend: farmerTrend, trendUp: currentMonthFarmers >= previousMonthFarmers, color: 'text-primary', bg: 'bg-primary/10' },
+            { label: 'Active Farmers', value: stats.activeFarmers.toString(), icon: UserCheck, trend: '', trendUp: true, color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Inactive', value: stats.inactiveFarmers.toString(), icon: UserX, trend: '', color: 'text-rose-600', bg: 'bg-rose-50' },
+            { label: 'This Month', value: currentMonthFarmers.toString(), icon: Calendar, trend: '', color: 'text-blue-600', bg: 'bg-blue-50' }
         ],
         [
-            { label: 'Total Orders', value: stats.totalOrders.toString(), icon: ShoppingCart, color: 'text-violet-600', bg: 'bg-violet-50' },
-            { label: 'Total Purchases', value: `₹${stats.totalPurchases.toLocaleString()}`, icon: IndianRupee, color: 'text-emerald-600', bg: 'bg-emerald-50' },
-            { label: 'Total Visits', value: stats.totalVisits.toString(), icon: Eye, color: 'text-amber-600', bg: 'bg-amber-50' },
-            { label: 'Total Demos', value: stats.totalDemos.toString(), icon: FlaskConical, color: 'text-cyan-600', bg: 'bg-cyan-50' }
+            { label: 'Total Orders', value: stats.totalOrders.toString(), icon: ShoppingCart, trend: '', color: 'text-violet-600', bg: 'bg-violet-50' },
+            { label: 'Total Purchases', value: `₹${stats.totalPurchases.toLocaleString()}`, icon: IndianRupee, trend: '', color: 'text-emerald-600', bg: 'bg-emerald-50' },
+            { label: 'Total Visits', value: stats.totalVisits.toString(), icon: Eye, trend: '', color: 'text-amber-600', bg: 'bg-amber-50' },
+            { label: 'Total Demos', value: stats.totalDemos.toString(), icon: FlaskConical, trend: '', color: 'text-cyan-600', bg: 'bg-cyan-50' }
         ]
     ];
 
@@ -165,7 +175,7 @@ const FarmerDashboard = () => {
                         icon={Plus}
                         label="Add Farmer"
                         variant="primary"
-                        onClick={() => navigate('/farmer/list')}
+                        onClick={() => navigate('/farmer/list', { state: { openAddModal: true } })}
                     />
                     <QuickActionButton
                         icon={Download}

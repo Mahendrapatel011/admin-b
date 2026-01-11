@@ -5,7 +5,7 @@ import MetaStats from './components/MetaStats';
 import MetaTable from './components/MetaTable';
 import MetaModals from './components/MetaModals';
 import { META_CONFIGS } from './components/metaConfigs';
-import { categoryAPI, subCategoryAPI } from '../../services/api';
+import { categoryAPI, subCategoryAPI, skuAPI, schemeAPI, productAPI, masterAPI } from '../../services/api';
 
 const ProductMetaList = ({ type = 'category' }) => {
     const [searchTerm, setSearchTerm] = useState('');
@@ -15,8 +15,13 @@ const ProductMetaList = ({ type = 'category' }) => {
     const [data, setData] = useState([]);
     const [isLoading, setIsLoading] = useState(true);
     const [editingItem, setEditingItem] = useState(null);
+    const [categories, setCategories] = useState([]);
+    const [products, setProducts] = useState([]);
+    const [skus, setSkus] = useState([]);
 
     const config = META_CONFIGS[type] || META_CONFIGS.category;
+    const isMasterDataType = ['crop', 'fungus', 'fungas', 'insect', 'weed', 'weeds', 'technical'].includes(type);
+    const backendType = type === 'fungas' ? 'fungus' : (type === 'weeds' ? 'weed' : type);
 
     useEffect(() => {
         fetchData();
@@ -26,7 +31,20 @@ const ProductMetaList = ({ type = 'category' }) => {
         try {
             setIsLoading(true);
 
-            if (type === 'category') {
+            if (isMasterDataType) {
+                const response = await masterAPI.getAllByType(backendType);
+                const masterItems = response?.data || [];
+                const mappedData = masterItems.map(item => ({
+                    id: item._id || item.id,
+                    name: item.name,
+                    status: item.status || 'Active',
+                    createdAt: item.createdAt,
+                    ...item
+                }));
+                setData(mappedData);
+                console.log(`✅ Master ${type} loaded:`, mappedData.length);
+            }
+            else if (type === 'category') {
                 const response = await categoryAPI.getAll();
                 const categories = response?.data || response?.categories || (Array.isArray(response) ? response : []);
                 const mappedData = categories.map(c => ({
@@ -39,9 +57,13 @@ const ProductMetaList = ({ type = 'category' }) => {
                 }));
                 setData(mappedData);
                 console.log("✅ Categories loaded:", mappedData.length);
-            } 
+            }
             else if (type === 'sub-category') {
-                const response = await subCategoryAPI.getAll();
+                const [response, catResponse] = await Promise.all([
+                    subCategoryAPI.getAll(),
+                    categoryAPI.getAll()
+                ]);
+
                 const subCategories = response?.data || response?.subCategories || (Array.isArray(response) ? response : []);
                 const mappedData = subCategories.map(sc => ({
                     id: sc._id || sc.id,
@@ -54,7 +76,47 @@ const ProductMetaList = ({ type = 'category' }) => {
                     ...sc
                 }));
                 setData(mappedData);
-                console.log("✅ Sub-categories loaded:", mappedData.length);
+
+                const cats = catResponse?.data || catResponse?.categories || (Array.isArray(catResponse) ? catResponse : []);
+                setCategories(cats);
+
+                console.log("✅ Sub-categories & Categories loaded");
+            }
+            else if (type === 'sku') {
+                const response = await skuAPI.getAll();
+                const skus = Array.isArray(response) ? response : (response.data || []);
+                const mappedData = skus.map(s => ({
+                    id: s._id || s.id,
+                    name: `${s.amount} ${s.unit} - ${s.packing}`,
+                    productsCount: 0,
+                    status: s.status || 'Active',
+                    createdAt: s.createdAt,
+                    ...s
+                }));
+                setData(mappedData);
+                console.log("✅ SKUs loaded");
+            }
+            else if (type === 'schemas') {
+                const [response, prodRes, skuRes] = await Promise.all([
+                    schemeAPI.getAll(),
+                    productAPI.getAll(),
+                    skuAPI.getAll()
+                ]);
+
+                const schemes = Array.isArray(response) ? response : (response.data || []);
+                const mappedData = schemes.map(s => ({
+                    id: s._id || s.id,
+                    name: `${s.product?.productName || 'Unknown'} - ${s.sku?.amount || ''}${s.sku?.unit || ''} (Buy ${s.purchaseCount} Get ${s.freeCount})`,
+                    productsCount: 0,
+                    status: s.status || 'Active',
+                    createdAt: s.createdAt,
+                    ...s
+                }));
+                setData(mappedData);
+
+                setProducts(Array.isArray(prodRes) ? prodRes : (prodRes.data || []));
+                setSkus(Array.isArray(skuRes) ? skuRes : (skuRes.data || []));
+                console.log("✅ Schemes loaded");
             }
             else {
                 setData([]);
@@ -83,12 +145,16 @@ const ProductMetaList = ({ type = 'category' }) => {
         if (!window.confirm('Are you sure you want to delete this record?')) return;
 
         try {
-            if (type === 'category') {
+            if (isMasterDataType) {
+                await masterAPI.delete(id);
+            } else if (type === 'category') {
                 await categoryAPI.delete(id);
-                console.log("✅ Category deleted:", id);
             } else if (type === 'sub-category') {
                 await subCategoryAPI.delete(id);
-                console.log("✅ Sub-category deleted:", id);
+            } else if (type === 'sku') {
+                await skuAPI.delete(id);
+            } else if (type === 'schemas') {
+                await schemeAPI.delete(id);
             }
             setData(prev => prev.filter(item => item.id !== id && item._id !== id));
         } catch (error) {
@@ -99,11 +165,17 @@ const ProductMetaList = ({ type = 'category' }) => {
 
     const handleSubmit = async (formData) => {
         try {
-            if (type === 'category') {
+            if (isMasterDataType) {
+                if (editingItem) {
+                    await masterAPI.update(editingItem.id, formData);
+                } else {
+                    await masterAPI.create(backendType, formData);
+                }
+            }
+            else if (type === 'category') {
                 const payload = { categorie: formData.name || formData.categorie };
                 await categoryAPI.create(payload);
-                console.log("✅ Category created");
-            } 
+            }
             else if (type === 'sub-category') {
                 const apiFormData = new FormData();
                 apiFormData.append('subCategorie', formData.name || formData.subCategorie);
@@ -112,15 +184,20 @@ const ProductMetaList = ({ type = 'category' }) => {
                     apiFormData.append('image', formData.image);
                 }
                 await subCategoryAPI.create(apiFormData);
-                console.log("✅ Sub-category created");
+            }
+            else if (type === 'sku') {
+                await skuAPI.create(formData);
+            }
+            else if (type === 'schemas') {
+                await schemeAPI.create(formData);
             }
 
             setIsModalOpen(false);
             setEditingItem(null);
             fetchData();
         } catch (error) {
-            console.error(`❌ Failed to create ${type}:`, error);
-            alert(`Failed to create ${type}`);
+            console.error(`❌ Failed to process ${type}:`, error);
+            alert(`Failed to process ${type}`);
         }
     };
 
@@ -201,6 +278,9 @@ const ProductMetaList = ({ type = 'category' }) => {
                 config={config}
                 editingItem={editingItem}
                 onSubmit={handleSubmit}
+                categories={categories}
+                products={products}
+                skus={skus}
             />
         </div>
     );
